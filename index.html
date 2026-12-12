@@ -739,7 +739,7 @@ table.flv td{padding:1px 4px}table.flv input[type=range]{padding:0;accent-color:
 </section>
 </div>
 </main>
-<footer>Catnip · les calculs sont des estimations, ton densimètre a le dernier mot · l'abus d'alcool est dangereux pour la santé, à consommer avec modération.</footer>
+<footer>Catnip · les calculs sont des estimations, ton densimètre a le dernier mot · l'abus d'alcool est dangereux pour la santé, à consommer avec modération.<br><span id="dataSrc" class="small"></span></footer>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
@@ -758,6 +758,7 @@ table.flv td{padding:1px 4px}table.flv input[type=range]{padding:0;accent-color:
   <p><button id="exXlsx">Excel</button><span class="small muted">classeur .xlsx : recette, brassage, eau, fermentation</span></p>
   <p><button id="exJson">Fichier recette</button><span class="small muted">.json réimportable ici, contient tout</span></p>
   <p><button id="exXml">BeerXML</button><span class="small muted">pour Brewfather, BeerSmith, Little Bock…</span></p>
+  <p><button id="exSheet">Ligne pour Google Sheet</button><span class="small muted">pour publier la recette sur le site Catnip : colle-la sur une ligne vide de l'onglet Recettes</span></p>
   <p><button id="exLink">Copier un lien</button><span class="small muted">la recette tient dans le lien, à envoyer par message</span></p>
   <input id="exLinkOut" readonly hidden>
   <p style="justify-content:flex-end"><button onclick="this.closest('dialog').close()">Fermer</button></p>
@@ -768,6 +769,394 @@ table.flv td{padding:1px 4px}table.flv input[type=range]{padding:0;accent-color:
 <div class="toast" id="toast"></div>
 
 <script src="catnip-data.js"></script><!--__DATA__-->
+<script>window.CATNIP_SHEET = '14U4CJy9HDRM9Ji-TfjVryttC6zmpFyjZHHrVW4qvU0U';</script>
+<script>
+/* Catnip : lecture/écriture du classeur BASES_CATNIP.xlsx et des données du calculateur.
+   Marche dans le navigateur et dans node (>= 18). */
+(function (G) {
+'use strict';
+
+/* ---------- description des feuilles ---------- */
+const PCT = { scale: 100 };
+const SHEETS = [
+  { name: 'Malts', key: 'malts', tip: 'Grains maltés et non maltés.', cols: [
+    ['n', 'Nom', 30], ['c', 'Famille (voir feuille Familles de malts)', 24], ['e', 'Couleur (EBC)', 12, 'num'], ['pot', 'Potentiel (L°/kg)', 14, 'num'],
+    ['p', 'pH du malt', 10, 'num'], ['mx', 'Max conseillé (% du grain)', 16, 'num', PCT],
+    ['acid', 'Acidité (mEq/g)', 12, 'num'], ['d', 'Descriptif court (affiché)', 60, 'txt'], ['rel', 'À relire', 12], ['note', 'Détail (au clic)', 70, 'txt']] },
+  { name: 'Familles de malts', key: 'families', tip: 'Les grandes familles de malt, expliquées pour les débutants, avec les substitutions possibles.', cols: [
+    ['n', 'Famille', 30], ['d', 'Explication', 90, 'txt'], ['s', 'Substitutions possibles', 60, 'txt']] },
+  { name: 'Sucres', key: 'sugars', tip: 'Sucres et extraits de malt.', cols: [
+    ['n', 'Nom', 30], ['e', 'Couleur (EBC)', 12, 'num'], ['pot', 'Potentiel (L°/kg)', 14, 'num'],
+    ['ferm', 'Fermentescibilité (%) ou « levure »', 18, 'ferm'], ['note', 'Notes', 60, 'txt']] },
+  { name: 'Houblons', key: 'hops', tip: 'Le premier arôme listé sert de résumé dans le calculateur.', cols: [
+    ['n', 'Nom', 24], ['aa', 'Acides alpha (%)', 12, 'num'],
+    ['rg', 'Origine', 16], ['ar', 'Arômes', 50, 'txt'], ['sb', 'Substituts', 30, 'txt'], ['u', 'Styles conseillés', 40, 'txt'], ['dispo', 'Disponibilité (0 classique, 1 facile, 2 moins courant, 3 rare)', 16, 'num'], ['rel', 'À relire', 12]] },
+  { name: 'Levures', key: 'yeasts', tip: 'Atténuation en %, températures en °C.', cols: [
+    ['n', 'Nom', 32], ['l', 'Labo', 16], ['c', 'Code', 10], ['t', 'Forme (Sèche / Liquide)', 12], ['a', 'Atténuation (%)', 12, 'num', PCT],
+    ['tn', 'T min (°C)', 10, 'num'], ['tx', 'T max (°C)', 10, 'num'], ['fl', 'Floculation', 12], ['ar', 'Profil, arômes', 70, 'txt'], ['dispo', 'Disponibilité (0 classique, 1 facile, 2 moins courant, 3 rare)', 16, 'num'], ['rel', 'À relire', 12]] },
+  { name: 'Divers', key: 'misc', tip: 'Clarifiants, épices, fruits, nutriments…', cols: [
+    ['n', 'Nom', 28], ['ap', 'Rôle', 30], ['u', 'Dose', 30], ['t', "Quand l'ajouter", 40, 'txt']] },
+  { name: 'Styles', key: 'styles', tip: 'Guide BJCP 2021. Laisser une case vide = pas de limite.', cols: [
+    ['name', 'Nom (code. nom)', 34], ['code', 'Code', 8], ['cat', 'Catégorie', 30],
+    ['ogmin', 'DI min', 9, 'num'], ['ogmax', 'DI max', 9, 'num'], ['fgmin', 'DF min', 9, 'num'], ['fgmax', 'DF max', 9, 'num'],
+    ['abvmin', 'Alcool min (%)', 9, 'num'], ['abvmax', 'Alcool max (%)', 9, 'num'], ['ibumin', 'IBU min', 9, 'num'], ['ibumax', 'IBU max', 9, 'num'],
+    ['ebcmin', 'EBC min', 9, 'num'], ['ebcmax', 'EBC max', 9, 'num'], ['scmin', 'SO4/Cl min', 9, 'num'], ['scmax', 'SO4/Cl max', 9, 'num'],
+    ['camin', 'Ca min', 8, 'num'], ['camax', 'Ca max', 8, 'num'], ['mgmin', 'Mg min', 8, 'num'], ['mgmax', 'Mg max', 8, 'num'],
+    ['namin', 'Na min', 8, 'num'], ['namax', 'Na max', 8, 'num'], ['clmin', 'Cl min', 8, 'num'], ['clmax', 'Cl max', 8, 'num'],
+    ['so4min', 'SO4 min', 8, 'num'], ['so4max', 'SO4 max', 8, 'num'], ['hco3min', 'HCO3 min', 8, 'num'], ['hco3max', 'HCO3 max', 8, 'num'],
+    ['phmin', 'pH min', 8, 'num'], ['phmax', 'pH max', 8, 'num']] },
+  { name: 'Techniques', key: 'actions', tip: 'Étapes proposées dans le suivi de fermentation, avec leur explication.', cols: [
+    ['n', 'Étape', 34], ['t', 'Explication', 90, 'txt']] },
+  { name: 'Textes', key: 'texts', tip: "Textes pédagogiques affichés dans le calculateur. Ne change pas la colonne Clé : c'est elle qui dit où va le texte.", cols: [
+    ['k', 'Clé (ne pas modifier)', 16], ['s', 'Où il apparaît', 34], ['t', 'Texte', 100, 'txt']] },
+];
+const HELP = {
+  malts: { n: "Nom affiché dans les listes. Unique.", c: "Doit correspondre à une ligne de la feuille Familles de malts : son explication et ses substituts s'affichent sous le malt.", e: "Couleur du malt en EBC. Sert au calcul de la couleur (Morey).", pot: "Extrait en points·L/kg (Pils ≈ 300). Sert au calcul de la DI. Vide = le malt ne compte pas.", p: "pH d'un empâtage de ce malt seul à l'eau distillée (Pils ≈ 5,7, cara ≈ 5,0, torréfié ≈ 4,6). Sert au pH d'empâtage.", mx: "Au-delà, le chat affiche une alerte. 100 = pas de limite.", acid: "Seulement pour le malt acide (≈ 0,33). Acidité ajoutée au calcul du pH.", d: "Une ligne affichée sous le malt : ce qu'il apporte (goût, couleur, texture).", rel: "« à relire » = descriptif écrit par Claude, pas encore validé. Efface la case quand c'est bon (sans effet sur le site).", note: "Tes notes détaillées : affichées quand on clique sur « plus », avec la famille et les substituts." },
+  sugars: { n: "Nom affiché dans les listes. Unique.", e: "Couleur en EBC.", pot: "Extrait en points·L/kg (saccharose ≈ 384).", ferm: "Part du sucre que la levure mange, en %. 100 = sucre simple (saccharose, dextrose), 95 = miel, 0 = reste dans la bière (lactose). Écris « levure » pour un extrait de malt (DME/LME) : il fermente comme le moût, selon l'atténuation de la levure.", note: "Affiché sous le sucre." },
+  hops: { n: "Nom affiché dans les listes. Unique.", aa: "Acides alpha moyens en %. Sert au calcul des IBU (modifiable dans la recette, selon le sachet).", rg: "Pays ou région. Affiché à côté du nom.", ar: "Séparés par des virgules. Les 3 premiers servent de résumé.", sb: "Affiché quand on déplie la fiche du houblon.", u: "Affiché quand on déplie la fiche du houblon.", dispo: "0 = un classique incontournable (sort en premier), 1 = dans presque toutes les boutiques, 2 = boutiques spécialisées ou en ligne, 3 = rare. L'aide au choix montre d'abord les 0, puis les 1.", rel: "« à relire » = disponibilité estimée par Claude. Efface quand c'est bon." },
+  yeasts: { n: "Nom affiché dans les listes. Unique.", l: "Fabricant.", c: "Référence du fabricant.", t: "Sèche ou Liquide.", a: "Atténuation apparente moyenne en %. Sert au calcul de la DF.", tn: "Sous cette T°, alerte « fermentation trop froide ».", tx: "Au-dessus, alerte « trop chaud ».", fl: "faible / moyenne / forte. Affiché sous la levure.", ar: "Affiché sous la levure.", dispo: "0 = un classique incontournable (sort en premier), 1 = dans presque toutes les boutiques, 2 = boutiques spécialisées ou en ligne, 3 = rare. L'aide au choix montre d'abord les 0, puis les 1.", rel: "« à relire » = disponibilité estimée par Claude. Efface quand c'est bon." },
+  misc: { n: "Nom affiché dans les listes. Unique.", ap: "Affiché sous l'ingrédient.", u: "Affiché sous l'ingrédient.", t: "Affiché sous l'ingrédient." },
+  styles: { name: "Nom affiché dans la liste, sous la forme « code. nom ». Unique.", code: "Code BJCP.", cat: "Catégorie, affichée dans la liste.", ogmin: "Plages du style : jauges et alertes. Case vide = pas de plage (styles spéciaux).", so4min: "Plages d'eau : affichées dans l'onglet Eau & pH (mode avancé).", scmin: "Rapport sulfate/chlorure." },
+  families: { n: "Nom de la famille, repris tel quel dans la colonne Famille des malts.", d: "Affiché quand on déplie la fiche d'un malt, et dans l'onglet Comprendre.", s: "Affiché avec l'explication." },
+  actions: { n: "Nom de l'étape, proposé dans le suivi de fermentation.", t: "Explication affichée sous l'étape." },
+  texts: { k: "Identifiant technique : ne pas modifier.", s: "Pour info : où le texte apparaît.", t: "Texte affiché. Les retours à la ligne sont gardés." },
+};
+const TEXT_LABELS = {
+  mash: "Empâtage, généralités", ratio: "Ratio eau/grain", protein: "Palier protéique", beta: "Palier β-amylase", alpha: "Palier α-amylase",
+  mashout: "Mash-out", bugu: "BU:GU", ibuOg: "IBU et densité", ibuRe: "Amertume ressentie (RBR)", phMash: "pH d'empâtage", phSparge: "pH de rinçage",
+  sparge: "Rinçage", acidAdj: "Correction d'acidité", lactic: "Acide lactique", dh: "Dose de dry hop", evap: "Évaporation",
+  'ion.Ca': "Ion calcium", 'ion.Mg': "Ion magnésium", 'ion.Na': "Ion sodium", 'ion.Cl': "Ion chlorure", 'ion.SO4': "Ion sulfate", 'ion.HCO3': "Ion bicarbonate",
+  'hop.mash': "Houblon à l'empâtage", 'hop.fwh': "First wort hopping", 'hop.boil': "Houblon en ébullition", 'hop.flameout': "Flame-out",
+  'hop.stand': "Hop-stand / whirlpool", 'hop.biodh': "BioDH", 'hop.dh': "Dry hop", 'hop.ddh': "Double dry hop",
+};
+const README = [
+  ['Classeur des bases du calculateur Catnip'],
+  [],
+  ['À quoi il sert', "C'est la source des listes du calculateur : malts, sucres, houblons, levures, divers, styles, étapes de fermentation et textes pédagogiques."],
+  ['Comment le mettre à jour', "Modifie directement les feuilles : le site relit ce Google Sheet à chaque chargement de page (compte quelques minutes, le temps que Google mette à jour). Rien à télécharger, rien à remplacer sur l'hébergeur. Si le Sheet est inaccessible, le site utilise sa copie intégrée."],
+  ['Règles', "Une ligne = un ingrédient. La colonne Nom est obligatoire et doit être unique. Garde la première ligne (les titres) : l'ordre des colonnes peut changer, pas leur titre. Une case vide = valeur inconnue. Les virgules décimales sont acceptées."],
+  ['Ajouter une colonne', "Les colonnes inconnues sont ignorées : tu peux en ajouter pour toi (prix, fournisseur…), elles ne partent pas sur le site."],
+  ['Recettes', "Feuille Recettes : une ligne par recette publiée. Tu peux changer le nom, l'ordre, le niveau, le commentaire, l'étiquette (lien Drive), ou cacher une recette. Pour en ajouter une : dans le calculateur, Exporter > Ligne pour Google Sheet, puis colle sur une ligne vide."],
+];
+
+/* ---------- utilitaires ---------- */
+const norm = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const num = v => { if (v === '' || v == null) return null; if (typeof v === 'number') return v; const x = parseFloat(String(v).replace(/\s/g, '').replace(',', '.')); return isFinite(x) ? x : null; };
+const round = x => Math.round(x * 1e6) / 1e6;
+const xe = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
+const xd = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(+d)).replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&amp;/g, '&');
+const colL = i => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+const colI = s => { let n = 0; for (const c of s) n = n * 26 + c.charCodeAt(0) - 64; return n - 1; };
+
+/* ---------- zip ---------- */
+const crcT = (() => { const t = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[i] = c >>> 0; } return t; })();
+const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipBytes(files) {
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  for (const [name, str] of files) {
+    const nb = enc.encode(name), data = typeof str === 'string' ? enc.encode(str) : str, crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true);
+    h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nb.length, true);
+    parts.push(new Uint8Array(h.buffer), nb, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+    c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nb.length, true); c.setUint32(42, off, true);
+    central.push(new Uint8Array(c.buffer), nb);
+    off += 30 + nb.length + data.length;
+  }
+  const cs = central.reduce((a, p) => a + p.length, 0);
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cs, true); e.setUint32(16, off, true);
+  const all = [...parts, ...central, new Uint8Array(e.buffer)], out = new Uint8Array(all.reduce((a, p) => a + p.length, 0));
+  let o = 0; for (const p of all) { out.set(p, o); o += p.length; }
+  return out;
+}
+async function inflateRaw(u8) {
+  const ds = new DecompressionStream('deflate-raw');
+  const buf = await new Response(new Blob([u8]).stream().pipeThrough(ds)).arrayBuffer();
+  return new Uint8Array(buf);
+}
+async function unzip(u8) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let e = u8.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error("Ce fichier n'est pas un classeur .xlsx valide.");
+  const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true);
+  const out = {}, dec = new TextDecoder();
+  for (let i = 0; i < n; i++) {
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nl));
+    const lnl = dv.getUint16(lo + 26, true), lxl = dv.getUint16(lo + 28, true), start = lo + 30 + lnl + lxl;
+    const raw = u8.subarray(start, start + csize);
+    out[name] = { method, raw };
+    p += 46 + nl + xl + cl;
+  }
+  const get = async name => { const f = out[name]; if (!f) return null; const b = f.method === 0 ? f.raw : f.method === 8 ? await inflateRaw(f.raw) : null; if (!b) throw new Error('Compression non gérée dans ' + name); return dec.decode(b); };
+  return { names: Object.keys(out), get };
+}
+
+/* ---------- écriture xlsx ---------- */
+// styles : 0 normal, 1 titre de colonne (gras, fond orange), 2 texte long (retour à la ligne, haut), 3 titre de feuille (gras 14), 4 gras
+function writeXlsx(sheets) {
+  const cell = (v, ref, s) => {
+    if (v === null || v === undefined || v === '') return s ? `<c r="${ref}" s="${s}"/>` : '';
+    if (typeof v === 'number' && isFinite(v)) return `<c r="${ref}"${s ? ` s="${s}"` : ''}><v>${v}</v></c>`;
+    return `<c r="${ref}" t="inlineStr"${s ? ` s="${s}"` : ''}><is><t xml:space="preserve">${xe(v)}</t></is></c>`;
+  };
+  const sheetXml = sh => {
+    const cols = sh.widths ? `<cols>${sh.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>` : '';
+    const pane = sh.freeze ? `<sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="2" topLeftCell="B3" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>` : '<sheetViews><sheetView workbookViewId="0"/></sheetViews>';
+    const rows = sh.rows.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => cell(v, colL(ci) + (ri + 1), (sh.style && sh.style(ri, ci)) || 0)).join('')}</row>`).join('');
+    const af = sh.filter && sh.rows.length ? `<autoFilter ref="A2:${colL(sh.rows[0].length - 1)}${sh.rows.length}"/>` : '';
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${pane}${cols}<sheetData>${rows}</sheetData>${af}</worksheet>`;
+  };
+  const files = [
+    ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+    ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s, i) => `<sheet name="${xe(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>${sheets.some(s => s.filter) ? `<definedNames>${sheets.map((s, i) => s.filter && s.rows.length ? `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${xe(s.name)}'!$A$2:$${colL(s.rows[0].length - 1)}$${s.rows.length}</definedName>` : '').join('')}</definedNames>` : ''}</workbook>`],
+    ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="5"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF000000"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><i/><sz val="9"/><color rgb="FF6F665C"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF39C12"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="6"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf><xf applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf><xf fontId="2" applyFont="1"/><xf fontId="3" applyFont="1" applyAlignment="1"><alignment vertical="top"/></xf><xf fontId="4" applyFont="1" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+    ...sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s)]),
+  ];
+  return zipBytes(files);
+}
+
+/* ---------- données <-> classeur ---------- */
+function toCell(col, v) {
+  const [, , , type, opt] = col;
+  if (v == null || v === '') return '';
+  if (type === 'ferm') return v === 'y' ? 'levure' : round((num(v) ?? 1) * 100);
+  if (type === 'num') { const x = num(v); return x == null ? '' : opt && opt.scale ? round(x * opt.scale) : x; }
+  return String(v);
+}
+function fromCell(col, v) {
+  const [, , , type, opt] = col;
+  if (type === 'num') { const x = num(v); return x == null ? null : opt && opt.scale ? round(x / opt.scale) : x; }
+  if (type === 'ferm') { const s = norm(v); if (!s) return 1; if (/levure|malt|^y$/.test(s)) return 'y'; const x = num(v); return x == null ? 1 : Math.max(0, Math.min(1, round(x / 100))); }
+  return v == null ? '' : String(v).trim();
+}
+function sheetItems(data, sh) {
+  if (sh.key === 'actions') return Object.entries(data.kb.actions || {}).map(([n, t]) => ({ n, t }));
+  if (sh.key === 'families') return Object.entries(data.kb.families || {}).map(([n, f]) => ({ n, d: f.d, s: f.s }));
+  if (sh.key === 'texts') return Object.entries(data.kb.texts || {}).map(([k, t]) => ({ k, s: TEXT_LABELS[k] || '', t }));
+  return data.db[sh.key] || [];
+}
+function dataToWorkbook(data) {
+  const guide = [];
+  for (const sh of SHEETS) { guide.push([], [sh.name, sh.tip]); for (const c of sh.cols) guide.push(['   ' + c[1], (HELP[sh.key] || {})[c[0]] || '']); }
+  const sheets = [{ name: 'Lisez-moi', widths: [40, 110], rows: [...README, ['Explications', "Sous chaque titre de colonne, une ligne grise (ℹ) explique à quoi sert la colonne. Laisse-la : elle est ignorée à la lecture. Le détail de toutes les colonnes est rappelé plus bas."], [], ['Données', `version ${data.version || 1}, mise à jour du ${data.updated || ''}`], [], ['Les colonnes, feuille par feuille'], ...guide], style: (r, c) => r === 0 ? 3 : c === 0 ? 4 : 2 }];
+  for (const sh of SHEETS) {
+    const items = sheetItems(data, sh);
+    const txtCols = sh.cols.map((c, i) => c[3] === 'txt' ? i : -1).filter(i => i >= 0);
+    sheets.push({
+      name: sh.name, widths: sh.cols.map(c => c[2]), freeze: true, filter: true,
+      rows: [sh.cols.map(c => c[1]), sh.cols.map(c => 'ℹ ' + ((HELP[sh.key] || {})[c[0]] || '')), ...items.map(it => sh.cols.map(c => toCell(c, it[c[0]])))],
+      style: (r, c) => r === 0 ? 1 : r === 1 ? 5 : txtCols.includes(c) ? 2 : 0,
+    });
+  }
+  const rc = RECIPE_SHEET.cols;
+  sheets.push({ name: RECIPE_SHEET.name, widths: rc.map(c => c[2]), freeze: true, filter: true,
+    rows: [rc.map(c => c[1]), rc.map(c => 'ℹ ' + (RECIPE_HELP[c[0]] || '')), ...recipeRows(data).map(it => rc.map(c => toCell(c, it[c[0]])))],
+    style: (r, c) => r === 0 ? 1 : r === 1 ? 5 : rc[c] && rc[c][3] === 'txt' ? 2 : 0 });
+  return writeXlsx(sheets);
+}
+
+/* ---------- lecture xlsx ---------- */
+async function readXlsx(u8) {
+  const z = await unzip(u8);
+  const wb = await z.get('xl/workbook.xml'); if (!wb) throw new Error("Classeur illisible (workbook.xml absent).");
+  const rels = (await z.get('xl/_rels/workbook.xml.rels')) || '';
+  const relMap = {}; for (const m of rels.matchAll(/<Relationship\b[^>]*>/g)) { const id = /Id="([^"]+)"/.exec(m[0]), t = /Target="([^"]+)"/.exec(m[0]); if (id && t) relMap[id[1]] = t[1]; }
+  const ssx = (await z.get('xl/sharedStrings.xml')) || '';
+  const txt = frag => [...frag.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>|<t\b[^>]*\/>/g)].map(m => xd(m[1] || '')).join('');
+  const ss = [...ssx.matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m => txt(m[1].replace(/<rPh\b[\s\S]*?<\/rPh>/g, '')));
+  const out = {};
+  for (const m of wb.matchAll(/<sheet\b[^>]*>/g)) {
+    const name = xd((/name="([^"]*)"/.exec(m[0]) || [])[1] || ''), rid = (/r:id="([^"]+)"/.exec(m[0]) || [])[1];
+    let path = relMap[rid]; if (!path) continue;
+    path = path.startsWith('/') ? path.slice(1) : 'xl/' + path.replace(/^\.\//, '');
+    const x = await z.get(path); if (!x) continue;
+    const rows = [];
+    for (const rm of x.matchAll(/<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+      const rn = +((/\br="(\d+)"/.exec(rm[0]) || [])[1] || rows.length + 1);
+      const row = [];
+      for (const cm of (rm[1] || '').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+        const at = cm[1], body = cm[2] || '';
+        const ref = (/\br="([A-Z]+)\d+"/.exec(at) || [])[1]; const ci = ref ? colI(ref) : row.length;
+        const t = (/\bt="([^"]+)"/.exec(at) || [])[1];
+        const v = (/<v>([\s\S]*?)<\/v>/.exec(body) || [])[1];
+        let val = '';
+        if (t === 's') val = ss[+v] ?? '';
+        else if (t === 'inlineStr') val = txt(body);
+        else if (t === 'str' || t === 'e') val = v != null ? xd(v) : '';
+        else if (t === 'b') val = v === '1';
+        else if (v != null) val = +v;
+        row[ci] = val;
+      }
+      rows[rn - 1] = row;
+    }
+    out[name] = rows;
+  }
+  return out;
+}
+
+/* classeur lu -> nouvelles données + rapport */
+function workbookToData(book, old) {
+  const data = JSON.parse(JSON.stringify(old));
+  const report = [];
+  const byNorm = {}; for (const k of Object.keys(book)) byNorm[norm(k)] = k;
+  for (const sh of SHEETS) {
+    const key = byNorm[norm(sh.name)];
+    if (!key) { report.push({ sheet: sh.name, missing: true }); continue; }
+    const rows = book[key].filter(Boolean);
+    const head = (rows[0] || []).map(norm);
+    const idx = sh.cols.map(c => { const h = norm(c[1]); let i = head.indexOf(h); if (i < 0) i = head.findIndex(x => x && (x.startsWith(norm(c[1]).split(' (')[0]) || h.startsWith(x))); return i; });
+    const miss = sh.cols.filter((c, i) => idx[i] < 0).map(c => c[1]);
+    const warn = [];
+    if (idx[0] < 0) { report.push({ sheet: sh.name, error: `colonne « ${sh.cols[0][1]} » introuvable sur la première ligne : feuille ignorée.` }); continue; }
+    if (miss.length) warn.push('Colonnes absentes (valeurs gardées vides) : ' + miss.join(', '));
+    const items = [], seen = new Set();
+    rows.slice(1).forEach((r, ri) => {
+      if (String(r[0] ?? '').startsWith('ℹ')) return;
+      const it = {};
+      sh.cols.forEach((c, i) => { const v = idx[i] >= 0 ? r[idx[i]] : ''; const x = fromCell(c, v); if (x !== null && x !== '' || c[3] !== 'num') it[c[0]] = x; else it[c[0]] = null; });
+      const id = it[sh.cols[0][0]];
+      if (!id) return;
+      const nid = norm(id);
+      if (seen.has(nid)) { warn.push(`« ${id} » en double (ligne ${ri + 2}) : seule la première est gardée.`); return; }
+      seen.add(nid);
+      if (sh.key === 'malts' && it.pot == null) warn.push(`Malt « ${id} » sans potentiel : il ne comptera pas dans la densité.`);
+      if (sh.key === 'hops' && it.aa == null) warn.push(`Houblon « ${id} » sans acides alpha.`);
+      if (sh.key === 'malts' && !it.acid) delete it.acid;
+      items.push(it);
+    });
+    const before = sheetItems(old, sh), idk = sh.cols[0][0], tk = sh.key === 'texts' ? 'k' : idk;
+    const oldMap = new Map(before.map(x => [norm(x[tk]), x]));
+    const added = [], changed = [], removed = [];
+    for (const it of items) {
+      const o = oldMap.get(norm(it[idk]));
+      if (!o) added.push(it[idk]);
+      else if (sh.cols.some(c => c[0] !== 's' && String(normVal(o[c[0]])) !== String(normVal(it[c[0]])))) changed.push(it[idk]);
+      oldMap.delete(norm(it[idk]));
+    }
+    for (const o of oldMap.values()) removed.push(o[tk]);
+    if (sh.key === 'families') data.kb.families = Object.fromEntries(items.map(x => [x.n, { d: x.d || '', s: x.s || '' }]));
+    else if (sh.key === 'actions') data.kb.actions = Object.fromEntries(items.map(x => [x.n, x.t || '']));
+    else if (sh.key === 'texts') { const t = {}; items.forEach(x => t[x.k] = x.t || ''); for (const k of removed) if (old.kb.texts[k] != null) { t[k] = old.kb.texts[k]; warn.push(`Clé « ${k} » absente du classeur : texte actuel gardé.`); } removed.length = 0; data.kb.texts = t; }
+    else data.db[sh.key] = items;
+    report.push({ sheet: sh.name, count: items.length, added, changed, removed, warn });
+  }
+  const fams = new Set(Object.keys(data.kb.families || {}).map(norm));
+  const bad = (data.db.malts || []).filter(m => m.c && fams.size && !fams.has(norm(m.c)));
+  const rm = report.find(r => r.sheet === 'Malts');
+  if (bad.length && rm && rm.warn) rm.warn.push('Famille inconnue (absente de la feuille Familles de malts) : ' + bad.map(m => `${m.n} (${m.c})`).join(', '));
+  return { data, report };
+}
+
+/* ---------- recettes (onglet Recettes) ---------- */
+const RECIPE_SHEET = { name: 'Recettes', tip: "Tes recettes publiées sur le site. Une ligne = une recette.", cols: [
+  ['n', 'Nom', 30], ['show', 'Afficher (oui / non)', 12], ['ord', 'Ordre', 8, 'num'], ['level', 'Niveau (auto, Débutant, Intermédiaire, Avancé)', 18],
+  ['img', 'Étiquette (lien Google Drive)', 40], ['comment', 'Commentaire', 60, 'txt'], ['json', 'Recette (ne pas modifier)', 40]] };
+const RECIPE_HELP = { n: "Nom affiché sur le site. Tu peux le changer ici.", show: "« non » = la recette est cachée sur le site (sans la supprimer).", ord: "Ordre sur la page d'accueil : 1 en premier.", level: "Laisse « auto » ou vide pour l'estimation automatique.", img: "Lien de partage d'une image sur ton Drive (partagée « tous ceux qui ont le lien »). Vide = étiquette actuelle.", comment: "Texte affiché sous le style de la recette.", json: "La recette, collée depuis le calculateur (Exporter > Ligne pour Google Sheet). Pour une recette déjà dans le site, juste son identifiant (catnip-…). Ne pas modifier à la main." };
+const LEVELS = { debutant: 1, intermediaire: 2, avance: 3 };
+function recipeRows(data) {
+  return (data.recipes || []).map((r, i) => {
+    const x = Object.assign({}, r); delete x.img; delete x.comment;
+    const lv = r.level ? Object.keys(LEVELS).find(k => LEVELS[k] === +r.level) : '';
+    return { n: r.name, show: 'oui', ord: i + 1, level: lv ? { debutant: 'Débutant', intermediaire: 'Intermédiaire', avance: 'Avancé' }[lv] : 'auto', img: r.imgUrl || '', comment: r.comment || '', json: JSON.stringify(x) };
+  });
+}
+// lien Drive (…/file/d/ID/view, open?id=ID, uc?id=ID) -> image affichable
+function driveImg(u) {
+  u = String(u || '').trim(); if (!u) return '';
+  const m = /\/d\/([\w-]{20,})/.exec(u) || /[?&]id=([\w-]{20,})/.exec(u);
+  return m ? `https://drive.google.com/thumbnail?id=${m[1]}&sz=w640` : /^https?:\/\//.test(u) ? u : '';
+}
+function readRecipes(rows, old) {
+  rows = (rows || []).filter(Boolean);
+  const head = (rows[0] || []).map(norm), col = k => { const h = norm(RECIPE_SHEET.cols.find(c => c[0] === k)[1]); return head.findIndex(x => x && (x === h || h.startsWith(x) || x.startsWith(h.split(' ')[0]))); };
+  const ix = Object.fromEntries(RECIPE_SHEET.cols.map(c => [c[0], col(c[0])]));
+  const oldById = new Map((old || []).map(r => [r.id, r]));
+  const out = [], warn = [];
+  rows.slice(1).forEach((r, i) => {
+    const g = k => ix[k] >= 0 ? r[ix[k]] : '';
+    if (String(r[0] ?? '').startsWith('ℹ')) return;
+    const js = String(g('json') || '').trim(); if (!js) return;
+    let rec;
+    if (js[0] !== '{') { // simple référence (« catnip-xxx ») vers la recette intégrée au site
+      const o = oldById.get(js); if (!o) { warn.push(`Ligne ${i + 2} : recette « ${js} » inconnue.`); return; }
+      rec = JSON.parse(JSON.stringify(o));
+    } else { try { rec = JSON.parse(js); } catch (e) { warn.push(`Ligne ${i + 2} : recette illisible (colonne « Recette » abîmée).`); return; } }
+    if (/^non|^no|^0$/.test(norm(g('show')))) return;
+    if (!rec.id) rec.id = 'catnip-' + norm(g('n') || rec.name).replace(/ /g, '-');
+    rec.catnip = true;
+    if (g('n')) rec.name = String(g('n')).trim();
+    if (String(g('comment') ?? '') !== '') rec.comment = String(g('comment'));
+    const lv = LEVELS[norm(g('level'))]; if (lv) rec.level = lv; else delete rec.level;
+    const im = driveImg(g('img')); const o = oldById.get(rec.id);
+    if (im) { rec.img = im; rec.imgUrl = String(g('img')).trim(); } else if (o && o.img) rec.img = o.img;
+    rec._ord = num(g('ord')) ?? 1e6 + i;
+    out.push(rec);
+  });
+  out.sort((a, b) => a._ord - b._ord); out.forEach(r => delete r._ord);
+  return { recipes: out, warn };
+}
+
+/* ---------- lecture d'un Google Sheet partagé (« tous ceux qui ont le lien ») ---------- */
+// JSONP sur l'API gviz : marche sans serveur et sans souci de CORS.
+function gvizSheet(id, sheet, timeout) {
+  return new Promise((res, rej) => {
+    const cb = '__catnip_gv_' + Math.random().toString(36).slice(2);
+    const s = document.createElement('script');
+    const done = (f, v) => { clearTimeout(t); delete G[cb]; s.remove(); f(v); };
+    const t = setTimeout(() => done(rej, new Error('délai dépassé')), timeout || 8000);
+    G[cb] = resp => {
+      if (!resp || resp.status === 'error') return done(rej, new Error((resp && resp.errors && resp.errors[0] && resp.errors[0].detailed_message) || 'erreur gviz'));
+      const tb = resp.table || { cols: [], rows: [] };
+      const val = c => c == null ? '' : c.v == null ? (c.f ?? '') : typeof c.v === 'number' ? c.v : String(c.v);
+      const rows = tb.rows.map(r => (r.c || []).map(val));
+      const labels = (tb.cols || []).map(c => c.label || '');
+      if (labels.some(Boolean)) rows.unshift(labels);
+      done(res, rows);
+    };
+    s.onerror = () => done(rej, new Error('Sheet inaccessible'));
+    s.src = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/gviz/tq?headers=0&sheet=${encodeURIComponent(sheet)}&tqx=out:json;responseHandler:${cb}`;
+    document.head.appendChild(s);
+  });
+}
+async function loadSheetData(id, base, timeout) {
+  const names = [...SHEETS.map(s => s.name), RECIPE_SHEET.name];
+  const got = await Promise.allSettled(names.map(nm => gvizSheet(id, nm, timeout)));
+  const book = {}; let ok = 0;
+  got.forEach((g, i) => { if (g.status === 'fulfilled' && g.value.length) { book[names[i]] = g.value; ok++; } });
+  if (!ok) throw new Error((got[0] && got[0].reason && got[0].reason.message) || 'Sheet vide');
+  const { data, report } = workbookToData(book, base);
+  if (book[RECIPE_SHEET.name]) { const rr = readRecipes(book[RECIPE_SHEET.name], base.recipes); if (rr.recipes.length) data.recipes = rr.recipes; report.push({ sheet: RECIPE_SHEET.name, count: rr.recipes.length, warn: rr.warn }); }
+  return { data, report };
+}
+
+const normVal = v => v == null || v === '' ? null : typeof v === 'number' ? round(v) : typeof v === 'string' ? v.trim() : v;
+
+function dataToJs(data) {
+  return '/* Données du calculateur Catnip. Fichier généré par mise-a-jour.html : ne pas éditer à la main. */\nwindow.CATNIP_DATA = ' + JSON.stringify(data) + ';\n';
+}
+
+const API = { SHEETS, RECIPE_SHEET, RECIPE_HELP, recipeRows, readRecipes, driveImg, loadSheetData, TEXT_LABELS, dataToWorkbook, readXlsx, workbookToData, dataToJs, writeXlsx, unzip, norm, num };
+if (typeof module !== 'undefined' && module.exports) module.exports = API; else G.CatnipBases = API;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+// Les bases et les recettes viennent du Google Sheet de Catnip ; si on ne peut pas le lire, la copie intégrée prend le relais.
+window.CATNIP_SOURCE = { kind: 'copie' };
+window.CATNIP_READY = (async () => {
+  const q = new URLSearchParams(location.search);
+  const id = q.get('sheet') || (/^[\w-]{20,}$/.test(window.CATNIP_SHEET) ? window.CATNIP_SHEET : '');
+  if (!id || !window.CATNIP_DATA || q.has('copie')) return;
+  try { const { data, report } = await CatnipBases.loadSheetData(id, window.CATNIP_DATA, 7000); window.CATNIP_DATA = data; window.CATNIP_SOURCE = { kind: 'sheet', report }; }
+  catch (e) { window.CATNIP_SOURCE = { kind: 'copie', err: e.message }; console.warn('Catnip : Google Sheet non lu, copie intégrée utilisée.', e); }
+})();
+</script>
 <script>
 /* ===== Moteur de calcul (pur, sans DOM) ===== */
 const C = (() => {
@@ -1008,7 +1397,7 @@ if (typeof module !== 'undefined') module.exports = C;
 </script>
 <script>
 /* ===== Application ===== */
-(() => {
+(window.CATNIP_READY || Promise.resolve()).then(() => {
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const n = C.n, has = C.has;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2463,6 +2852,16 @@ function wire() {
   $('#exPdf').onclick = () => { $('#dlgExport').close(); setTimeout(() => window.print(), 200); };
   $('#exXlsx').onclick = () => { exportXlsx(); $('#dlgExport').close(); };
   $('#exJson').onclick = () => { exportJson(); $('#dlgExport').close(); };
+  $('#exSheet').onclick = async () => {
+    const r = clone(cur); delete r.img; delete r.saved; const com = r.comment || ''; delete r.comment;
+    if (!r.id || !String(r.id).startsWith('catnip-')) r.id = 'catnip-' + String(r.name || 'recette').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    delete r.catnip; delete r.from;
+    const q = x => /[\t\n"]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x;
+    const row = [r.name || '', 'oui', '', 'auto', '', q(com), JSON.stringify(r)].join('\t');
+    try { await navigator.clipboard.writeText(row); toast('Ligne copiée. Colle-la sur une ligne vide de l\'onglet Recettes, première colonne.'); }
+    catch (e) { const o = $('#exLinkOut'); o.value = row; o.hidden = false; o.select(); toast('Copie la ligne sélectionnée (Ctrl+C).'); }
+    $('#dlgExport').close();
+  };
   $('#exXml').onclick = () => { download(fname('.xml'), beerXml(), 'text/xml'); $('#dlgExport').close(); };
   $('#exLink').onclick = async () => {
     const url = await shareLink(); const o = $('#exLinkOut'); o.value = url; o.hidden = false; o.select();
@@ -2489,6 +2888,7 @@ function wire() {
 
 /* ---------- démarrage ---------- */
 async function boot() {
+  { const S = window.CATNIP_SOURCE || {}, el = $('#dataSrc'); if (el) el.textContent = S.kind === 'sheet' ? 'Données : Google Sheet de Catnip, à jour.' : `Données : copie intégrée du ${D.updated || ''}.`; }
   fillDatalists(); renderWaterStatic(); renderLearn(); wire(); applyMode(); renderHome();
   const h = location.hash.slice(1);
   if (h.startsWith('r=')) {
@@ -2498,7 +2898,7 @@ async function boot() {
 }
 window.CATNIP_APP = { get cur() { return cur; }, get R() { return R; }, alerts, openRecipe, beerXml, parseBeerXml, xlsx, exportXlsx, duplicate };
 boot();
-})();
+});
 
 </script>
 </body>
