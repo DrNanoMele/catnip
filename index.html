@@ -2067,11 +2067,41 @@ function renderPrim() {
 }
 
 /* ---------- alertes ---------- */
+/* ---------- malt de base et pouvoir enzymatique ---------- */
+// niveau d'enzymes lu dans la note du malt : 0 nulle … 4 très forte ; null = malt inconnu
+function enzOf(name) {
+  const m = idx.malts.get(String(name || '').toLowerCase()); if (!m) return null;
+  const r = /Enzymes\s*:\s*(très forte|très faible|forte|moyenne|faible|nulle|aucune)/i.exec(m.note || '');
+  if (r) return { 'très forte': 4, 'forte': 3, 'moyenne': 2, 'faible': 1, 'très faible': 0, 'nulle': 0, 'aucune': 0 }[r[1].toLowerCase()];
+  return m.c === 'Base pâle' ? 3 : 0;
+}
+const NO_STARCH = /^(Caramel|Cara clairs|Caramels foncés|Torréfiés|Malts techniques)/;
+function baseMalt(name) { const m = idx.malts.get(String(name || '').toLowerCase()), e = enzOf(name); return !!m && e >= 2 && m.c !== 'Malts techniques'; }
+function grainBalance(grains) {
+  let G = 0, base = 0, need = 0, cap = 0, unk = 0;
+  grains.forEach(g => {
+    const w = n(g.g); if (!(w > 0)) return; G += w;
+    const m = idx.malts.get(String(g.name || '').toLowerCase()), e = enzOf(g.name);
+    if (e === null) { unk += w; return; }
+    if (baseMalt(g.name)) base += w;
+    if (e === 4) cap += 1.0 * w; else if (e === 3) cap += 0.6 * w;
+    if (e <= 1 && !NO_STARCH.test(m.c || '')) need += w;
+  });
+  return { G, base, need, cap, unk, share: G ? base / G : 0 };
+}
+
 function alerts() {
   const A = [], add = (lvl, msg) => A.push({ lvl, msg });
   const st = findStyle(cur.style);
   const hasMalt = cur.grains.some(g => n(g.g) > 0) || cur.sugars.some(g => n(g.g) > 0);
   if (!hasMalt) { add('info', "Commence par ajouter des malts : tape un nom dans la ligne « Choisir un malt »."); return A; }
+  { const B = grainBalance(cur.grains);
+    if (B.G > 0 && B.unk < 0.2 * B.G) {
+      if (B.base === 0) add('bad', "<b>Pas de malt de base</b> : aucun malt de ta recette n'a assez d'enzymes pour transformer l'amidon en sucre. Ajoute un Pils ou un Pale ale, 60 % du grain ou plus (bouton « Aide-moi à choisir » des grains).");
+      else if (B.share < 0.5) add('warn', `<b>Peu de malt de base (${fmt(B.share * 100)} % du grain)</b> : en général, il fait 60 à 100 % du grain. Au-dessous, la bière risque d'être lourde et la conversion incomplète.`);
+      if (B.base > 0 && B.need > B.cap) add('warn', `<b>Pas assez d'enzymes</b> : ${fmt(B.need / B.G * 100)} % de ton grain (flocons, céréales crues, malts très touraillés) doit être converti par les autres malts, qui ne peuvent en prendre qu'environ ${fmt(B.cap / B.G * 100)} %. Augmente le Pils ou le Pale ale, ou ajoute un peu de malt diastasique, et fais le test d'iode avant le mash-out.`);
+    }
+  }
   if (st && st.ogmin != null) {
     const chk = (v, lo, hi, what, f, tipLo, tipHi) => { const tol = (hi - lo) * 0.02; if (v < lo - tol) add('warn', `<b>${what} sous le style</b> (${f(v)} pour ${f(lo)}–${f(hi)}). ${tipLo}`); else if (v > hi + tol) add('warn', `<b>${what} au-dessus du style</b> (${f(v)} pour ${f(lo)}–${f(hi)}). ${tipHi}`); };
     chk(R.og, st.ogmin, st.ogmax, 'DI', sg, 'Ajoute du malt de base ou réduis le volume.', 'Retire du malt ou augmente le volume.');
@@ -2486,27 +2516,60 @@ const GGOALS = {
   couleur: ['De la couleur, sans changer le goût', 'malts noirs à petite dose', m => /black/i.test(m.n), [0.5, 2], "À 1-2 %, un malt noir colore sans goût de torréfié. Ajoute-le en fin d'empâtage pour encore moins d'âpreté."],
   fume: ['Fumé', 'malt fumé ou tourbé', m => m.c === 'Fumés et tourbés', [5, 30], "Le tourbé est 10 fois plus fort que le fumé : 1-3 % maximum."],
 };
+// malts de base proposés à l'étape 1 : [libellé, sous-titre, filtre, plage %, conseil]
+const GBASE = {
+  pils: ['Léger, céréale, très pâle', 'Pils', m => /pilsen|best a-xl/i.test(m.n), [80, 100], "La base la plus neutre : lagers, blondes, belges, et toutes les bières où le houblon ou la levure doivent briller."],
+  pale: ['Doré, légèrement biscuité', 'Pale ale', m => /^pale ale/i.test(m.n), [80, 100], "Un peu plus coloré et plus biscuité que le Pils. La base classique des pale ales et des IPA."],
+  riche: ['Riche, rond, typé anglais', 'Maris Otter', m => /maris/i.test(m.n), [80, 100], "Plus de goût de malt et de noisette que le Pale ale. Bitters, ESB, stouts anglais."],
+  malte: ['Malté, pain, ambré', 'Vienna, Munich clair', m => /^vienna|munich light/i.test(m.n), [40, 100], "Le Vienna peut faire 100 % du grain. Le Munich clair se convertit seul mais aide peu les autres grains : mélange-le avec du Pils au-delà de 60 %."],
+  ble: ['Blé (blanche, weizen)', 'Froment malté', m => /^froment \(blé malté\)/i.test(m.n), [40, 70], "Le blé malté a des enzymes, mais pas d'enveloppe : au-delà de 50-60 %, ajoute des écorces de riz pour filtrer. Complète avec du Pils."],
+};
 function openGrainHelp() {
   $('#helpTitle').textContent = 'Choisir un grain';
-  const G = cur.grains.reduce((a, g) => a + n(g.g), 0);
-  $('#helpForm').innerHTML = `<p class="small muted" style="display:block">Le malt de base (Pils, Pale ale) fait l'essentiel du sucre : garde-le à 60 % ou plus. Les autres malts donnent le goût, la couleur et la texture. Dis-moi ce que tu veux ajouter.${G ? ` Ta recette a ${fmt(G / 1000, 2)} kg de grain.` : ''}</p>
+  const B = grainBalance(cur.grains), step = B.base > 0 && B.share >= 0.5 ? 'plus' : 'base';
+  $('#helpForm').innerHTML = `<div class="hq">Étape</div><div class="chips">${chip('gs', 'base', '1. Le malt de base', step === 'base')}${chip('gs', 'plus', '2. Ce que je veux en plus', step === 'plus')}</div>
+    <div id="gStepBase"><p class="small muted" style="display:block">Le malt de base fait l'essentiel du sucre et apporte les enzymes : 60 à 100 % du grain. Choisis-le d'abord, selon le goût que tu veux comme fond.</p>
+    <div class="hq">Quel fond ?</div><div class="chips">${Object.entries(GBASE).map(([k, [l, d]], i) => chip('gb', k, `${l} <span class="small muted">· ${d}</span>`, i === 0)).join('')}</div></div>
+    <div id="gStepPlus"><p class="small muted" style="display:block">Les malts de spécialité donnent le goût, la couleur et la texture, à petite dose.</p>
     <div class="hq">Tu veux quoi en plus ?</div><div class="chips">${Object.entries(GGOALS).map(([k, [l, d]], i) => chip('gg', k, `${l} <span class="small muted">· ${d}</span>`, i === 0)).join('')}</div>
-    <div class="hq">Plutôt léger ou marqué ?</div><div class="chips">${chip('gi', '0', 'Une touche', false)}${chip('gi', '0.5', 'Bien présent', true)}${chip('gi', '1', 'Marqué', false)}</div>`;
+    <div class="hq">Plutôt léger ou marqué ?</div><div class="chips">${chip('gi', '0', 'Une touche', false)}${chip('gi', '0.5', 'Bien présent', true)}${chip('gi', '1', 'Marqué', false)}</div></div>`;
   $('#helpForm').oninput = $('#helpForm').onchange = suggestGrains;
   suggestGrains(); $('#dlgHelp').showModal();
 }
+function baseState(B) {
+  const names = cur.grains.filter(g => n(g.g) > 0 && baseMalt(g.name)).map(g => g.name);
+  if (!B.G) return "Ta recette n'a pas encore de grain.";
+  if (!names.length) return `<b>Ta recette n'a pas de malt de base</b> : commence par là.`;
+  return `Ta base actuelle : ${esc(names.join(', '))}, ${fmt(B.share * 100)} % du grain${B.share < 0.5 ? ' : c\'est peu, vise 60 % ou plus' : ' ✓'}.`;
+}
 function suggestGrains() {
+  const step = val('gs') || 'plus';
+  $('#gStepBase').hidden = step !== 'base'; $('#gStepPlus').hidden = step !== 'plus';
+  const G = cur.grains.reduce((a, x) => a + n(x.g), 0), B = grainBalance(cur.grains);
+  if (step === 'base') {
+    const g = GBASE[val('gb')] || GBASE.pils;
+    const ms = DB.malts.filter(m => baseMalt(m.n) && g[2](m)).slice(0, 5);
+    // grammes pour atteindre la DI visée (milieu du style, sinon 1.050)
+    const st = findStyle(cur.style), ogT = st && st.ogmin ? (st.ogmin + st.ogmax) / 2 : 1.050;
+    const vPost = R && R.V ? n(R.V.vPost) : 0, eff = n(cur.eq.eff) / 100 || 0.7;
+    const def = vPost > 0 ? Math.max(0, (ogT - (R.og || 1)) * 1000 * vPost) : 0;
+    return void ($('#helpRes').innerHTML = `<p class="small" style="display:block;margin:10px 0 6px">${baseState(B)}</p><div class="hq">Mes suggestions</div><p class="small" style="display:block;margin:0 0 6px">${esc(g[4])}</p>` + (ms.length ? ms.map(m => {
+      const add = def > 0 && n(m.pot) > 0 ? Math.round(def / (n(m.pot) * eff) * 1000 / 50) * 50 : 0;
+      const f = FAM[m.c];
+      return `<div class="cand"><h3><span>${esc(m.n)}</span><span class="small muted" style="flex:none">${fmt(m.e, m.e < 10 ? 1 : 0)} EBC</span><button class="primary" data-pick-grain="${esc(m.n)}" data-g="${add}">Ajouter${add ? ' ' + fmt(add) + ' g' : ''}</button></h3>
+        <ul><li>dose conseillée : ${fmt(g[3][0])} à ${fmt(g[3][1])} % du grain${add ? ` · ${fmt(add)} g amènent ta DI vers ${sg(ogT)}${st ? ' (milieu du style)' : ''}` : ''}</li>${m.d || m.note ? `<li>${esc(m.d || m.note.slice(0, 160))}</li>` : ''}</ul>${f && f.s ? `<div class="sub">Substitutions : ${esc(f.s)}</div>` : ''}</div>`;
+    }).join('') : '<p class="muted">Aucun malt de la base ne correspond.</p>'));
+  }
   const g = GGOALS[val('gg')], t = n(val('gi'));
-  const G = cur.grains.reduce((a, x) => a + n(x.g), 0);
   const ms = DB.malts.filter(g[2]).sort((a, b) => n(a.e) - n(b.e)).slice(0, 5);
-  $('#helpRes').innerHTML = `<div class="hq">Mes suggestions</div><p class="small" style="display:block;margin:0 0 6px">${esc(g[4])}</p>` + (ms.length ? ms.map(m => {
+  $('#helpRes').innerHTML = (B.base === 0 && B.G ? `<p class="small" style="display:block;margin:0 0 6px">${baseState(B)} (étape 1)</p>` : '') + `<div class="hq">Mes suggestions</div><p class="small" style="display:block;margin:0 0 6px">${esc(g[4])}</p>` + (ms.length ? ms.map(m => {
     const mx = m.mx && m.mx < 1 ? m.mx * 100 : 100;
     const rg = /tourb/i.test(m.n) ? [0.5, 3] : g[3];
     const lo = Math.min(rg[0], mx), hi = Math.min(rg[1], mx), p = lo + (hi - lo) * t;
     const add = G ? Math.round(G * p / (100 - p) / 10) * 10 : 0;
     const f = FAM[m.c];
     return `<div class="cand"><h3><span>${esc(m.n)}</span><span class="small muted" style="flex:none">${esc(m.c || '')} · ${fmt(m.e, m.e < 10 ? 1 : 0)} EBC</span><button class="primary" data-pick-grain="${esc(m.n)}" data-g="${add}">Ajouter${add ? ' ' + fmt(add) + ' g' : ''}</button></h3>
-      <ul><li>dose conseillée : ${fmt(lo, lo < 2 ? 1 : 0)} à ${fmt(hi, hi < 2 ? 1 : 0)} % du grain, ici ≈ ${fmt(p, p < 2 ? 1 : 0)} %${add ? ` → ${fmt(add)} g à ajouter à tes ${fmt(G / 1000, 2)} kg` : ''}</li>${m.d || m.note ? `<li>${esc(m.d || m.note.slice(0, 160))}</li>` : ''}</ul>${f && f.s ? `<div class="sub">Substitutions : ${esc(f.s)}</div>` : ''}</div>`;
+      <ul><li>dose conseillée : ${fmt(lo, lo < 2 ? 1 : 0)} à ${fmt(hi, hi < 2 ? 1 : 0)} % du grain, ici ≈ ${fmt(p, p < 2 ? 1 : 0)} %${add ? ` → ${fmt(add)} g à ajouter à tes ${fmt(G / 1000, 2)} kg` : ' (ajoute d\'abord ton malt de base pour avoir un poids)'}</li>${m.d || m.note ? `<li>${esc(m.d || m.note.slice(0, 160))}</li>` : ''}</ul>${f && f.s ? `<div class="sub">Substitutions : ${esc(f.s)}</div>` : ''}</div>`;
   }).join('') : '<p class="muted">Aucun malt de la base ne correspond.</p>');
 }
 
@@ -2970,87 +3033,4 @@ function importText(txt, name) {
 function applyMode() {
   document.body.classList.toggle('simple', !adv);
   $('#advMode').checked = adv;
-  $$('#modeSeg button').forEach(b => b.classList.toggle('on', (b.dataset.mode === 'adv') === adv));
-  if (!adv && $('#t-eau').classList.contains('on')) $('#tabs button[data-tab="recette"]').click();
-  if (cur) recalc();
-}
-/* ---------- boutons ---------- */
-function wire() {
-  $$('#modeSeg button').forEach(b => b.onclick = () => { const v = b.dataset.mode === 'adv'; if (v === adv) return; $('#advMode').checked = v; $('#advMode').onchange({ target: $('#advMode') }); });
-  $('#advMode').onchange = e => { adv = e.target.checked; try { localStorage.setItem(LSM, adv ? 'adv' : 'simple'); } catch (x) { } applyMode(); };
-  $('#bCreate').onclick = () => { cur = blankRecipe(); ro = false; dirty = false; startEdit(); };
-  $('#bHome').onclick = goHome; $('#hLogo').onclick = goHome; $('#hTtl').onclick = goHome;
-  $('#bSave').onclick = () => { if (ro) return; if (store.put(cur)) { dirty = false; toast('Enregistrée dans ce navigateur.'); } else toast('Impossible d\'enregistrer ici : exporte ta recette en fichier.'); };
-  $('#bDup').onclick = duplicate; $('#bDup2').onclick = duplicate;
-  $('#bLabel').onclick = () => { if (!ro) $('#fLabel').click(); };
-  $('#fLabel').onchange = async e => {
-    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    try {
-      // réduite à 320 px et compressée (webp, sinon jpeg) pour tenir dans le navigateur
-      const bmp = await createImageBitmap(f), s = Math.min(1, 320 / Math.max(bmp.width, bmp.height));
-      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
-      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-      let u = c.toDataURL('image/webp', 0.75); if (!u.startsWith('data:image/webp')) u = c.toDataURL('image/jpeg', 0.82);
-      cur.img = u; dirty = true; renderDesc(); toast('Étiquette ajoutée. Pense à enregistrer.');
-    } catch (err) { toast("Impossible de lire cette image."); }
-  };
-  $('#bNoLabel').onclick = () => { delete cur.img; dirty = true; renderDesc(); toast('Étiquette retirée.'); };
-  $('#bExport').onclick = () => { $('#exLinkOut').hidden = true; $('#dlgExport').showModal(); };
-  const imp = () => $('#fileIn').click();
-  $('#bImportH').onclick = imp;
-  $('#fileIn').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { importText(await f.text(), f.name); } catch (err) { toast('Fichier illisible : ' + err.message); } e.target.value = ''; };
-  $('#exPdf').onclick = () => { $('#dlgExport').close(); setTimeout(() => window.print(), 200); };
-  $('#exXlsx').onclick = () => { exportXlsx(); $('#dlgExport').close(); };
-  $('#exJson').onclick = () => { exportJson(); $('#dlgExport').close(); };
-  $('#exSheet').onclick = async () => {
-    const r = clone(cur); delete r.img; delete r.saved; const com = r.comment || ''; delete r.comment;
-    if (!r.id || !String(r.id).startsWith('catnip-')) r.id = 'catnip-' + String(r.name || 'recette').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    delete r.catnip; delete r.from;
-    const q = x => /[\t\n"]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x;
-    const row = [r.name || '', 'oui', '', 'auto', '', q(com), JSON.stringify(r)].join('\t');
-    try { await navigator.clipboard.writeText(row); toast('Ligne copiée. Colle-la sur une ligne vide de l\'onglet Recettes, première colonne.'); }
-    catch (e) { const o = $('#exLinkOut'); o.value = row; o.hidden = false; o.select(); toast('Copie la ligne sélectionnée (Ctrl+C).'); }
-    $('#dlgExport').close();
-  };
-  $('#exXml').onclick = () => { download(fname('.xml'), beerXml(), 'text/xml'); $('#dlgExport').close(); };
-  $('#exLink').onclick = async () => {
-    const url = await shareLink(); const o = $('#exLinkOut'); o.value = url; o.hidden = false; o.select();
-    try { await navigator.clipboard.writeText(url); toast('Lien copié.'); } catch (e) { toast('Copie le lien affiché.'); }
-  };
-  if (inFrame) { const l = $('#fullLink'); l.hidden = false; l.href = location.href.split('#')[0]; }
-  // outils
-  const tools = () => {
-    const g = id => n($(id).value);
-    const hs = g('#hdSg'); const hc = C.hydroCorr(hs, g('#hdT'), g('#hdTc') || 20);
-    $('#hdOut').innerHTML = `<div>Densité corrigée</div><div>${sg(hc)}</div>`;
-    const bi = g('#rfI'), bf = g('#rfF'), w = g('#rfW') || 1.04;
-    const og = C.brixToSg(bi, w);
-    $('#rfOut').innerHTML = `<div>DI</div><div>${sg(og)}</div>` + (bf > 0 ? `<div>Densité réelle</div><div>${sg(C.terrillFG(bi, bf, w))}</div><div>Alcool actuel</div><div>${fmt(C.abv(og, C.terrillFG(bi, bf, w)), 1)} %</div>` : '');
-    const a = g('#adSg'), v = g('#adV'), t = g('#adT');
-    const d = (t - a) * 1000 * v;
-    $('#adOut').innerHTML = d >= 0 ? `<div>Sucre blanc à ajouter</div><div>${fmt(d / 384 * 1000)} g</div><div>ou extrait sec (DME)</div><div>${fmt(d / 376 * 1000)} g</div>` : `<div>Eau à ajouter</div><div>${fmt(v * ((a - 1) / (t - 1) - 1), 2)} L</div>`;
-    $('#stOut').innerHTML = `<div>T° de l'eau</div><div>${fmt(C.strikeT(g('#stR'), g('#stG'), g('#stT')), 1)} °C</div>`;
-  };
-  ['#hdSg', '#hdT', '#hdTc', '#rfI', '#rfF', '#rfW', '#adSg', '#adV', '#adT', '#stR', '#stG', '#stT'].forEach(id => $(id).addEventListener('input', tools));
-  tools();
-  window.addEventListener('beforeunload', e => { if (dirty && !ro) { e.preventDefault(); e.returnValue = ''; } });
-}
-
-/* ---------- démarrage ---------- */
-async function boot() {
-  applyPageTexts(); glossAll(true);
-  { const S = window.CATNIP_SOURCE || {}, el = $('#dataSrc'); if (el) el.textContent = S.kind === 'sheet' ? 'Données : Google Sheet, à jour.' : `Données : copie intégrée du ${D.updated || ''}.`; }
-  fillDatalists(); renderWaterStatic(); renderLearn(); wire(); applyMode(); renderHome();
-  const h = location.hash.slice(1);
-  if (h.startsWith('r=')) {
-    try { const r = normalize(await readLink(h.slice(2))); r.id = uid(); r.catnip = false; delete r.saved; cur = r; ro = false; dirty = true; startEdit(); toast('Recette reçue par lien. Enregistre-la pour la garder.'); return; }
-    catch (e) { toast('Lien de recette illisible.'); }
-  } else if (h && CATNIP.some(r => r.id === h)) { openRecipe(h); return; }
-}
-window.CATNIP_APP = { get cur() { return cur; }, get R() { return R; }, alerts, openRecipe, beerXml, parseBeerXml, xlsx, exportXlsx, duplicate };
-boot();
-});
-
-</script>
-</body>
-</html>
+  $$('#modeSeg button').forEach(b => b.classList.toggle('on', (b.dataset.mode === 'adv') =
