@@ -3033,4 +3033,87 @@ function importText(txt, name) {
 function applyMode() {
   document.body.classList.toggle('simple', !adv);
   $('#advMode').checked = adv;
-  $$('#modeSeg button').forEach(b => b.classList.toggle('on', (b.dataset.mode === 'adv') =
+  $$('#modeSeg button').forEach(b => b.classList.toggle('on', (b.dataset.mode === 'adv') === adv));
+  if (!adv && $('#t-eau').classList.contains('on')) $('#tabs button[data-tab="recette"]').click();
+  if (cur) recalc();
+}
+/* ---------- boutons ---------- */
+function wire() {
+  $$('#modeSeg button').forEach(b => b.onclick = () => { const v = b.dataset.mode === 'adv'; if (v === adv) return; $('#advMode').checked = v; $('#advMode').onchange({ target: $('#advMode') }); });
+  $('#advMode').onchange = e => { adv = e.target.checked; try { localStorage.setItem(LSM, adv ? 'adv' : 'simple'); } catch (x) { } applyMode(); };
+  $('#bCreate').onclick = () => { cur = blankRecipe(); ro = false; dirty = false; startEdit(); };
+  $('#bHome').onclick = goHome; $('#hLogo').onclick = goHome; $('#hTtl').onclick = goHome;
+  $('#bSave').onclick = () => { if (ro) return; if (store.put(cur)) { dirty = false; toast('Enregistrée dans ce navigateur.'); } else toast('Impossible d\'enregistrer ici : exporte ta recette en fichier.'); };
+  $('#bDup').onclick = duplicate; $('#bDup2').onclick = duplicate;
+  $('#bLabel').onclick = () => { if (!ro) $('#fLabel').click(); };
+  $('#fLabel').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try {
+      // réduite à 320 px et compressée (webp, sinon jpeg) pour tenir dans le navigateur
+      const bmp = await createImageBitmap(f), s = Math.min(1, 320 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      let u = c.toDataURL('image/webp', 0.75); if (!u.startsWith('data:image/webp')) u = c.toDataURL('image/jpeg', 0.82);
+      cur.img = u; dirty = true; renderDesc(); toast('Étiquette ajoutée. Pense à enregistrer.');
+    } catch (err) { toast("Impossible de lire cette image."); }
+  };
+  $('#bNoLabel').onclick = () => { delete cur.img; dirty = true; renderDesc(); toast('Étiquette retirée.'); };
+  $('#bExport').onclick = () => { $('#exLinkOut').hidden = true; $('#dlgExport').showModal(); };
+  const imp = () => $('#fileIn').click();
+  $('#bImportH').onclick = imp;
+  $('#fileIn').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { importText(await f.text(), f.name); } catch (err) { toast('Fichier illisible : ' + err.message); } e.target.value = ''; };
+  $('#exPdf').onclick = () => { $('#dlgExport').close(); setTimeout(() => window.print(), 200); };
+  $('#exXlsx').onclick = () => { exportXlsx(); $('#dlgExport').close(); };
+  $('#exJson').onclick = () => { exportJson(); $('#dlgExport').close(); };
+  $('#exSheet').onclick = async () => {
+    const r = clone(cur); delete r.img; delete r.saved; const com = r.comment || ''; delete r.comment;
+    if (!r.id || !String(r.id).startsWith('catnip-')) r.id = 'catnip-' + String(r.name || 'recette').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    delete r.catnip; delete r.from;
+    const q = x => /[\t\n"]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x;
+    const row = [r.name || '', 'oui', '', 'auto', '', q(com), JSON.stringify(r)].join('\t');
+    try { await navigator.clipboard.writeText(row); toast('Ligne copiée. Colle-la sur une ligne vide de l\'onglet Recettes, première colonne.'); }
+    catch (e) { const o = $('#exLinkOut'); o.value = row; o.hidden = false; o.select(); toast('Copie la ligne sélectionnée (Ctrl+C).'); }
+    $('#dlgExport').close();
+  };
+  $('#exXml').onclick = () => { download(fname('.xml'), beerXml(), 'text/xml'); $('#dlgExport').close(); };
+  $('#exLink').onclick = async () => {
+    const url = await shareLink(); const o = $('#exLinkOut'); o.value = url; o.hidden = false; o.select();
+    try { await navigator.clipboard.writeText(url); toast('Lien copié.'); } catch (e) { toast('Copie le lien affiché.'); }
+  };
+  if (inFrame) { const l = $('#fullLink'); l.hidden = false; l.href = location.href.split('#')[0]; }
+  // outils
+  const tools = () => {
+    const g = id => n($(id).value);
+    const hs = g('#hdSg'); const hc = C.hydroCorr(hs, g('#hdT'), g('#hdTc') || 20);
+    $('#hdOut').innerHTML = `<div>Densité corrigée</div><div>${sg(hc)}</div>`;
+    const bi = g('#rfI'), bf = g('#rfF'), w = g('#rfW') || 1.04;
+    const og = C.brixToSg(bi, w);
+    $('#rfOut').innerHTML = `<div>DI</div><div>${sg(og)}</div>` + (bf > 0 ? `<div>Densité réelle</div><div>${sg(C.terrillFG(bi, bf, w))}</div><div>Alcool actuel</div><div>${fmt(C.abv(og, C.terrillFG(bi, bf, w)), 1)} %</div>` : '');
+    const a = g('#adSg'), v = g('#adV'), t = g('#adT');
+    const d = (t - a) * 1000 * v;
+    $('#adOut').innerHTML = d >= 0 ? `<div>Sucre blanc à ajouter</div><div>${fmt(d / 384 * 1000)} g</div><div>ou extrait sec (DME)</div><div>${fmt(d / 376 * 1000)} g</div>` : `<div>Eau à ajouter</div><div>${fmt(v * ((a - 1) / (t - 1) - 1), 2)} L</div>`;
+    $('#stOut').innerHTML = `<div>T° de l'eau</div><div>${fmt(C.strikeT(g('#stR'), g('#stG'), g('#stT')), 1)} °C</div>`;
+  };
+  ['#hdSg', '#hdT', '#hdTc', '#rfI', '#rfF', '#rfW', '#adSg', '#adV', '#adT', '#stR', '#stG', '#stT'].forEach(id => $(id).addEventListener('input', tools));
+  tools();
+  window.addEventListener('beforeunload', e => { if (dirty && !ro) { e.preventDefault(); e.returnValue = ''; } });
+}
+
+/* ---------- démarrage ---------- */
+async function boot() {
+  applyPageTexts(); glossAll(true);
+  { const S = window.CATNIP_SOURCE || {}, el = $('#dataSrc'); if (el) el.textContent = S.kind === 'sheet' ? 'Données : Google Sheet, à jour.' : `Données : copie intégrée du ${D.updated || ''}.`; }
+  fillDatalists(); renderWaterStatic(); renderLearn(); wire(); applyMode(); renderHome();
+  const h = location.hash.slice(1);
+  if (h.startsWith('r=')) {
+    try { const r = normalize(await readLink(h.slice(2))); r.id = uid(); r.catnip = false; delete r.saved; cur = r; ro = false; dirty = true; startEdit(); toast('Recette reçue par lien. Enregistre-la pour la garder.'); return; }
+    catch (e) { toast('Lien de recette illisible.'); }
+  } else if (h && CATNIP.some(r => r.id === h)) { openRecipe(h); return; }
+}
+window.CATNIP_APP = { get cur() { return cur; }, get R() { return R; }, alerts, openRecipe, beerXml, parseBeerXml, xlsx, exportXlsx, duplicate };
+boot();
+});
+
+</script>
+</body>
+</html>
