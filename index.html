@@ -689,7 +689,7 @@ table.flv td{padding:1px 4px}table.flv input[type=range]{padding:0;accent-color:
           <label class="f">Sucre<select data-path="carb.sugar" id="primSugar"></select></label>
           <label class="f">Volume embouteillé (L)<input type="number" step="0.5" data-path="actual.bottleVol" placeholder="= fermenteur"></label>
           <label class="f">Méthode<select data-path="carb.method" data-rerender="prim"><option value="seau">En seau (classique)</option><option value="seringue">À la seringue, dans chaque bouteille</option></select></label>
-          <label class="f" id="fSyrW">Eau du sirop (mL)<input type="number" step="10" data-path="carb.syrupWater" placeholder="ex. 200"></label>
+          <label class="f" id="fSyrW">Eau du sirop (mL)<input type="number" step="10" data-path="carb.syrupWater" placeholder="auto : 2 mL/g"></label>
           <label class="f" id="fSyrR" hidden>Sirop : eau pour 100 g de sucre (mL)<input type="number" step="10" min="30" data-path="carb.syrRatio" placeholder="100"></label>
         </div>
         <div class="kv" style="margin-top:10px" id="primOut"></div>
@@ -2046,8 +2046,7 @@ function renderWater() {
 function renderPrim() {
   const V = has(cur.actual.bottleVol) ? +cur.actual.bottleVol : R.V.vFerm;
   const tot = R.primingGL * V;
-  const sw = n(cur.carb.syrupWater);
-  const syrupMl = sw > 0 ? sw + tot / 1.59 : 0;
+  const swSet = n(cur.carb.syrupWater) > 0, sw = swSet ? n(cur.carb.syrupWater) : Math.max(50, Math.round(tot * 2 / 10) * 10);
   const syr = cur.carb.method === 'seringue';
   $('#fSyrW').hidden = syr; $('#fSyrR').hidden = !syr;
   const head = `<div>CO₂ déjà dissous</div><div>${fmt(R.co2Res, 2)} vol</div><div>Sucre par litre</div><div>${fmt(R.primingGL, 1)} g/L</div>`;
@@ -2059,11 +2058,11 @@ function renderPrim() {
     $('#primOut').innerHTML = head + `<div>Sirop à préparer (20 % de marge)</div><div>${fmt(m)} g de sucre + ${fmt(w)} mL d'eau, bouilli 5 min</div>
       <div>Concentration</div><div>${fmt(c * 1000)} g/L de sirop</div>
       <div>Seringue, bouteille 33 cl</div><div><b>${fmt(dose(0.33), 1)} mL</b></div><div>Bouteille 50 cl</div><div><b>${fmt(dose(0.5), 1)} mL</b></div><div>Bouteille 75 cl</div><div><b>${fmt(dose(0.75), 1)} mL</b></div>` + tail +
-      `<div class="small muted" style="grid-column:1/-1">Seringue désinfectée, sirop dans la bouteille vide, puis tu remplis depuis le fermenteur. Pas de seau, moins d'oxygène : top pour les NEIPA.</div>`;
+      `<div class="small muted" style="grid-column:1/-1;white-space:pre-line;text-align:left;font-weight:400;color:var(--mute);margin-top:6px">Seringue désinfectée, sirop dans la bouteille vide, puis tu remplis depuis le fermenteur. Pas de seau, moins d'oxygène : top pour les NEIPA.\nLe sirop est volontairement concentré (≈ 1 mL d'eau par g de sucre) : la dose par bouteille reste petite et précise. Plus d'eau marche aussi, la dose en mL est recalculée.</div>`;
     return;
   }
-  $('#primOut').innerHTML = head + `<div>Sucre au total (${fmt(V, 1)} L)</div><div><b>${fmt(tot)} g</b></div>${syrupMl > 0 ? `<div>Sirop</div><div>${fmt(tot)} g de sucre + ${fmt(sw)} mL d'eau, bouilli 5 min</div>` : ''}` + tail +
-    `<div class="small muted" style="grid-column:1/-1">Sirop au fond du seau désinfecté, puis siphonne la bière dessus doucement : le mélange se fait tout seul.</div>`;
+  $('#primOut').innerHTML = head + `<div>Sucre au total (${fmt(V, 1)} L)</div><div><b>${fmt(tot)} g</b></div><div>Sirop</div><div>${fmt(tot)} g de sucre + ${fmt(sw)} mL d'eau${swSet ? '' : ' (≈ 2 mL par g)'}, bouilli 5 min</div>` + tail +
+    `<div class="small muted" style="grid-column:1/-1;white-space:pre-line;text-align:left;font-weight:400;color:var(--mute);margin-top:6px">Sirop au fond du seau désinfecté, puis siphonne la bière dessus doucement : le mélange se fait tout seul.\nLa quantité d'eau ne change pas les bulles, seul le sucre compte : mets-en plus si tu veux, ça se mélange mieux. Elle dilue juste un tout petit peu la bière.</div>`;
 }
 
 /* ---------- alertes ---------- */
@@ -2723,8 +2722,8 @@ const EXPLAIN = {
     std: ['Blonde, ambrée, pale ale', "2,4-2,6 volumes. En seau ou à la seringue.", () => { cur.carb.vol = 2.5; return '2,5 volumes.'; }],
     belge: ['Belges, saisons, weizen', "2,8-3,2 volumes : très pétillant. Au-dessus de 3, bouteilles épaisses (type champenoise) obligatoires.", () => { cur.carb.vol = 3; return '3 volumes : bouteilles solides !'; }],
     stout: ['Stout, porter, bitter', "1,8-2,2 volumes : peu de bulles, bouche crémeuse.", () => { cur.carb.vol = 2; return '2 volumes.'; }],
-    mseau: ['Technique : en seau (classique)', "Dissous le sucre dans un peu d'eau bouillie, verse ce sirop au fond d'un seau désinfecté, puis siphonne la bière dessus doucement, sans éclabousser. Le mélange se fait tout seul, le dépôt reste dans le fermenteur. Ensuite tu mets en bouteilles depuis le seau. Simple, mais un transfert de plus, donc un peu d'oxygène.", () => { cur.carb.method = 'seau'; return 'Resucrage en seau : la dose totale est dans Resucrage et bouteilles.'; }],
-    mser: ['Technique : à la seringue, bouteille par bouteille', "Prépare un sirop (sucre + eau bouillie), puis mets la dose à la seringue directement dans chaque bouteille vide et désinfectée. Remplis ensuite depuis le fermenteur. Pas de seau, pas de transfert : beaucoup moins d'oxygène. Idéal pour les NEIPA, qui s'oxydent pour un rien. La dose par taille de bouteille est calculée.", () => { cur.carb.method = 'seringue'; return 'Resucrage à la seringue : dose par bouteille calculée.'; }],
+    mseau: ['Technique : en seau (classique)', "Dissous le sucre dans de l'eau bouillie (≈ 2 mL par g de sucre, plus si tu veux : l'eau ne change pas les bulles), verse ce sirop au fond d'un seau désinfecté, puis siphonne la bière dessus doucement, sans éclabousser. Le mélange se fait tout seul, le dépôt reste dans le fermenteur. Ensuite tu mets en bouteilles depuis le seau. Simple, mais un transfert de plus, donc un peu d'oxygène.", () => { cur.carb.method = 'seau'; return 'Resucrage en seau : la dose totale est dans Resucrage et bouteilles.'; }],
+    mser: ['Technique : à la seringue, bouteille par bouteille', "Prépare un sirop concentré (≈ 1 mL d'eau par g de sucre, pour que la dose par bouteille reste petite et précise), puis mets la dose à la seringue directement dans chaque bouteille vide et désinfectée. Remplis ensuite depuis le fermenteur. Pas de seau, pas de transfert : beaucoup moins d'oxygène. Idéal pour les NEIPA, qui s'oxydent pour un rien. La dose par taille de bouteille est calculée.", () => { cur.carb.method = 'seringue'; return 'Resucrage à la seringue : dose par bouteille calculée.'; }],
   }],
   garde: ['Garde en bouteille', "Après l'embouteillage, la levure mange le sucre et fait les bulles. Ensuite la bière se repose et s'affine.", {
     std: ['La plupart des bières', "2 semaines à 18-22 °C pour les bulles, puis au frais. Goûte une bouteille à 2 semaines : si elle est plate, laisse encore une semaine au chaud.", null],
