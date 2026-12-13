@@ -1157,6 +1157,7 @@ function readRecipes(rows, old) {
       rec = JSON.parse(JSON.stringify(o));
     } else { try { rec = JSON.parse(js); } catch (e) { warn.push(`Ligne ${i + 2} : recette illisible (colonne « Recette » abîmée).`); return; } }
     if (/^non|^no|^0$/.test(norm(g('show')))) return;
+    delete rec.hidden; // « oui » dans le Sheet : la recette réapparaît même si elle est masquée par défaut
     if (!rec.id) rec.id = 'catnip-' + norm(g('n') || rec.name).replace(/ /g, '-');
     rec.catnip = true;
     if (g('n')) rec.name = String(g('n')).trim();
@@ -1516,7 +1517,7 @@ const inFrame = (() => { try { return window.self !== window.top; } catch (e) { 
 /* ---------- données (catnip-data.js) ---------- */
 const D = window.CATNIP_DATA;
 if (!D) { document.body.innerHTML = '<p style="padding:30px;font:16px system-ui">Le fichier <b>catnip-data.js</b> est introuvable : il doit être dans le même dossier que cette page.</p>'; throw new Error('catnip-data.js manquant'); }
-const DB = D.db, CATNIP = D.recipes;
+const DB = D.db, CATNIP = D.recipes.filter(r => !r.hidden); // hidden : recette gardée hors ligne (ex. pas encore brassée)
 const KB = Object.assign({}, D.kb.texts, { actions: D.kb.actions || {}, ions: {} });
 ['Ca', 'Mg', 'Na', 'Cl', 'SO4', 'HCO3'].forEach(i => KB.ions[i] = D.kb.texts['ion.' + i] || '');
 const T = k => (D.kb.texts || {})[k] || '';
