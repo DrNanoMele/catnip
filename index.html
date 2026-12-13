@@ -662,7 +662,7 @@ table.flv td{padding:1px 4px}table.flv input[type=range]{padding:0;accent-color:
       <ul class="tips">
         <li data-txt="page.cool1" data-txl="Brassage : astuce de refroidissement 1"><b>À partir d'ici, tout ce qui touche le moût doit être désinfecté</b> : serpentin, cuillère, entonnoir, thermomètre, fermenteur.</li>
         <li data-txt="page.cool2" data-txl="Brassage : astuce de refroidissement 2"><b>Le plus vite possible</b> (moins de 30 min) : serpentin, ou marmite dans l'évier avec de l'eau froide et des bouteilles congelées.</li>
-        <li data-txt="page.cool3" data-txl="Brassage : astuce de refroidissement 3"><b>Whirlpool (optionnel) :</b> en fin de refroidissement, fais tourner le moût à la cuillère et laisse reposer 10 min : le dépôt se rassemble au centre, tu soutires à côté.</li>
+        <li data-txt="page.cool3" data-txl="Brassage : astuce de refroidissement 3"><b>Whirlpool (optionnel) :</b> à chaud, juste après l'ébullition et avant de refroidir. Fais tourner le moût à la cuillère, couvre et laisse reposer 10-20 min (en même temps que le hop-stand s'il y en a un) : le dépôt forme un cône au centre, tu soutires à côté. Avec un serpentin, un léger tourbillon pendant le refroidissement aide aussi, mais le gros du dépôt se forme à chaud.</li>
         <li data-txt="page.cool4" data-txl="Brassage : astuce de refroidissement 4"><b>Oxygène :</b> c'est le seul moment où il en faut. Verse le moût en éclaboussant dans le fermenteur, ou secoue-le fermé 1 min.</li>
       </ul>
     </div>
@@ -1922,6 +1922,7 @@ function renderBoilCool() {
   const y = cur.yeast, T0 = has(y.tmin) ? Math.round(n(y.tmin) + 1) : 20;
   const steps = [];
   if (st.length) { const T = st[0].temp || 80; steps.push(`<b>Hop-stand :</b> descends vers ${fmt(T)} °C, ajoute ${st.map(h => esc(h.name) + ' ' + fmt(n(h.g)) + ' g').join(', ')}, laisse infuser ${fmt(n(st[0].time) || 20)} min, couvercle posé.`); }
+  steps.push(st.length ? '<b>Whirlpool (optionnel) :</b> pendant ce hop-stand, fais tourner le moût à la cuillère, couvre et laisse reposer : le dépôt forme un cône au centre.' : '<b>Whirlpool (optionnel) :</b> feu coupé, fais tourner le moût à la cuillère, couvre et laisse reposer 10-20 min : le dépôt (houblon, protéines) forme un cône au centre. Ensuite seulement, refroidis.');
   steps.push(`<b>Refroidis jusqu'à ${fmt(T0)} °C</b> (bas de la plage de ta levure${y.name ? ', ' + esc(y.name) : ''}), puis transfère dans le fermenteur désinfecté.`);
   steps.push('<b>Mesure</b> le volume et la DI dans le fermenteur, puis ajoute la levure.');
   $('#coolPlan').innerHTML = `<ol class="plan">${steps.map(x => `<li>${x}</li>`).join('')}</ol>`;
