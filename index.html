@@ -151,8 +151,8 @@ body:not(.simple) .simpleonly{display:none}
 ol.plan{margin:6px 0;padding-left:22px}ol.plan li{margin:3px 0}
 ul.tips{margin:8px 0 0;padding-left:20px;font-size:.86rem;color:var(--mute)}ul.tips li{margin:3px 0}ul.tips b{color:var(--ink)}
 /* guide premier brassin */
-.firstbrew{display:grid;grid-template-columns:auto 1fr auto;gap:16px;align-items:center;background:var(--card);border:2px solid var(--accent);border-radius:16px;padding:12px 18px;margin:0 0 20px}
-.firstbrew img{width:90px}.gfmt.top{background:var(--chip);border-radius:12px;padding:10px 12px;margin:0 0 14px}.gfmt.top .q{font-weight:700;font-size:1.05rem;display:block;margin-bottom:6px}.firstbrew h2{margin:0 0 4px;font-size:1.2rem}.firstbrew p{margin:0}
+.firstbrew{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;background:var(--card);border:2px solid var(--accent);border-radius:var(--r);padding:6px 14px;margin:0 0 16px}
+.firstbrew img{width:44px}.gfmt.top{background:var(--chip);border-radius:12px;padding:10px 12px;margin:0 0 14px}.gfmt.top .q{font-weight:700;font-size:1.05rem;display:block;margin-bottom:6px}.firstbrew h2{margin:0;font-size:1.05rem}.firstbrew p{margin:0}
 .lvl{display:inline-block;font-size:.72rem;font-weight:700;padding:1px 7px;border-radius:10px;margin-left:6px;vertical-align:2px}
 .lvl.l1{background:#d8efe1;color:#1f6b40}.lvl.l2{background:#fde9c7;color:#8a5600}.lvl.l3{background:#f6d2cd;color:#8e2a1e}
 .guide{display:grid;grid-template-columns:210px 1fr;gap:20px;align-items:start}
@@ -184,7 +184,7 @@ ul.check{padding-left:20px}ul.check li{margin-bottom:6px}
 details.info{display:block;margin-top:6px;font-size:.85rem}details.info summary{cursor:pointer;color:var(--accent);font-weight:600}details.info[open]{background:var(--chip);border-radius:8px;padding:6px 9px}
 .thunes b,.vecu b{display:block;margin-bottom:2px}li.note{list-style:none;margin-left:-4px;font-size:.88rem;color:var(--mute)}
 .budget{background:#000;color:#fff;border-radius:10px;padding:10px 14px}.budget b{color:var(--accent)}
-@media (max-width:800px){.chat img{width:60px}.chat.big img{width:80px}.guide{grid-template-columns:1fr}.gnav{position:static;flex-direction:row;flex-wrap:wrap}.firstbrew{grid-template-columns:auto 1fr}.firstbrew button{grid-column:1/-1}}
+@media (max-width:800px){.chat img{width:60px}.chat.big img{width:80px}.guide{grid-template-columns:1fr}.gnav{position:static;flex-direction:row;flex-wrap:wrap}.firstbrew{grid-template-columns:auto 1fr auto}}
 @media print{.gnav{display:none}.guide{display:block}}
 
 .helpme{font-size:.8rem;padding:2px 9px 2px 4px;border-radius:20px;background:transparent;border-color:var(--accent);color:var(--ink);font-weight:600;text-transform:none;letter-spacing:0;display:inline-flex;align-items:center;gap:5px;margin-left:6px}
