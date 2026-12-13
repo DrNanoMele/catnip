@@ -332,6 +332,7 @@ table.flv td{padding:1px 4px}table.flv input[type=range]{padding:0;accent-color:
       <h2 data-txt="guide.materiel.1">Le matos</h2>
       <p data-txt="guide.materiel.2">Coche ce que tu as déjà, le budget se recalcule. Les prix sont des ordres de grandeur en neuf. En occasion, c'est souvent moitié prix.</p>
       <details class="thunes"><summary>💸 J'ai pas les thunes</summary> Pas de sac ni de cuve filtre ? Choisis la méthode « Passoire » en haut du menu : deux marmites et la passoire de la cuisine. Et regarde les petites annonces (Leboncoin en France) : plein de gens revendent leur kit complet pour pas cher après deux brassins. Avant d'acheter, vérifie : seaux et tuyaux pas rayés ni opaques (les microbes se cachent dans les rayures, sinon remplace-les, ça coûte peu), joints et robinet qui ne fuient pas, pas d'odeur de moisi ou de vinaigre, densimètre pas fêlé. Le reste se lave. Dans la liste ci-dessous, clique sur 💸 pour voir l'alternative moins chère.</details>
+      <div class="gfmt"><span class="small">Quelle taille de brassin ?</span><div class="gmode"><button data-gfmt="4.5">≈ 5 L · dans la cuisine</button><button data-gfmt="10">10 L · le classique</button><button data-gfmt="20">20 L · j'ai le matos</button></div><p class="small muted" id="gFmtTxt"></p></div>
       <div id="gEquip"></div>
       <div class="budget" id="gBudget"></div>
       <p class="shops small"><b>Où acheter :</b> quelques boutiques en ligne : <a href="https://www.autobrasseur.fr/" target="_blank" rel="noopener">Autobrasseur</a>, <a href="https://www.rolling-beers.fr/" target="_blank" rel="noopener">Rolling Beers</a>, <a href="https://brouwland.com/" target="_blank" rel="noopener">Brouwland</a>, <a href="https://www.microbrasseur.com/" target="_blank" rel="noopener">Micro Brasseur</a>, <a href="https://kegland.eu/" target="_blank" rel="noopener">KegLand (Europe)</a>, <a href="https://www.motlerhops.fr/" target="_blank" rel="noopener">MotlerHops</a>. Les ingrédients se trouvent aussi en boutique de brassage près de chez toi.</p>
@@ -342,7 +343,7 @@ table.flv td{padding:1px 4px}table.flv input[type=range]{padding:0;accent-color:
       <h2 data-txt="guide.recette.1">La recette : SMaSH Bandicoot</h2>
       <p data-txt="guide.recette.2">Un seul malt, un seul houblon (<i>Single Malt And Single Hop</i>). Parfait pour apprendre : tu sens vraiment ce que fait chaque ingrédient. C'est aussi mon premier brassin.</p>
       <div class="facts" id="gRecFacts"></div>
-      <p><label class="small">Volume en fermenteur : <input type="number" id="gVol" min="3" max="60" step="1" value="10" style="width:70px;display:inline-block"> L</label> <span class="small muted">(10 L tient dans une marmite de 20 L ; au-delà, prévois plus grand)</span></p>
+      <p><label class="small">Volume en fermenteur : <input type="number" id="gVol" min="3" max="60" step="0.5" value="10" style="width:70px;display:inline-block"> L</label> <span class="small muted" id="gVolTxt"></span></p>
       <p><button class="primary" data-first="1">Ouvrir la recette dans le calculateur</button> <span class="small muted">adaptée à ta méthode et à ton volume, avec la fiche de brassage à imprimer</span></p>
       <p data-txt="guide.recette.3">Pour le premier, suis la recette sans rien changer et note tout ce que tu mesures.</p>
     </section>
@@ -2909,6 +2910,39 @@ const GEQUIP = [
     ['aio', 'Cuve électrique tout-en-un', 300, 800, 'Tout en un, avec thermostat.', ''],
   ]],
 ];
+/* formats de brassin : le matériel s'adapte (libellé, prix, note) */
+const GFMT = {
+  5: { txt: "4,5 L de bière dans une dame-jeanne de 5 L (il faut de la place pour la mousse). Tout se fait sur la gazinière, avec une marmite de 8-9 L comme on en a souvent dans la cuisine. ≈ 14 bouteilles.",
+    o: {
+      marmite: ['Marmite ou faitout 8-10 L', 0, 30, "Celle de la cuisine fait l'affaire : il y aura ≈ 7 L à faire bouillir.", "Une cocotte ou un faitout de la cuisine, ou en emprunter un."],
+      feu: ['Un feu de cuisine', 0, 0, 'Un feu normal de la gazinière ou une plaque suffit pour 7 L.', ''],
+      sac: ['Sac de brassage en voile (petit)', 8, 15],
+      marmite2: ['2e marmite ou faitout (6 L ou plus)', 0, 20],
+      casse2: ["Casserole pour l'eau de rinçage (3-4 L)", 0, 0],
+      ferm: ['Dame-jeanne en verre 5 L + bouchon percé + barboteur', 10, 20, "Une bonbonne en verre : elle se nettoie bien et on voit la fermentation. Remplis-la à 4,5 L maximum, sinon la mousse sort par le barboteur.", "Une bonbonne d'eau de 5 L en plastique alimentaire (PET), percée au bouchon pour le barboteur. Pour un ou deux brassins, pas plus : le plastique se raye et garde les odeurs."],
+      siphon: ['Petite canne de soutirage + tuyau fin', 8, 15, "Prends un modèle fin, qui passe dans le goulot de la dame-jeanne. Elle sert à transférer le moût dans la dame-jeanne, puis la bière dans les bouteilles."],
+      bout: ['15 bouteilles de 33 cL', 0, 12],
+      serp: ['Refroidisseur à serpentin', 30, 70, "À 5 L, pas indispensable : l'évier rempli d'eau froide et de glaçons refroidit la marmite en 20-30 min.", ''],
+      seau: ["Seau d'embouteillage avec robinet", 10, 20, "À 5 L, pas vraiment utile : resucre bouteille par bouteille (outil Resucrage, méthode seringue).", ''],
+    } },
+  10: { txt: "10 L en fermenteur : une marmite de 20 L, un seau de fermentation. Un bon compromis pour apprendre. ≈ 30 bouteilles.", o: {} },
+  20: { txt: "20 L en fermenteur : ≈ 28 L à faire bouillir. Il faut une grosse marmite et un feu costaud, souvent dehors. ≈ 60 bouteilles.",
+    o: {
+      marmite: ['Marmite inox 35-50 L', 70, 160, "Pour 20 L en fermenteur, il faut ≈ 28 L avant ébullition, plus le grain si tu brasses en sac : 35 L minimum, 50 L en sac sans rinçage.", "Une marmite de collectivité d'occasion (restaurants, cantines) : sur les petites annonces, c'est souvent 30-50 €."],
+      feu: ['Un feu qui fait bouillir 30 L', 40, 120, "Un réchaud à gaz d'extérieur (brûleur sur trépied) ou une résistance électrique : une plaque de cuisine n'y arrive pas.", "Deux feux de la gazinière avec deux marmites de 15 L, en partageant le moût et les houblons. Plus long, mais ça marche."],
+      sac: ['Grand sac de brassage en voile', 15, 30],
+      marmite2: ['2e marmite 30 L ou plus', 30, 70],
+      casse2: ["Casserole ou marmite pour l'eau de rinçage (10-15 L)", 0, 40],
+      ferm: ['Fermenteur 30 L + couvercle + barboteur', 20, 40, "Un seau alimentaire de 30 L : il faut de la place pour la mousse. Avec un robinet, c'est mieux."],
+      bout: ['60 bouteilles de 33 cL', 0, 50],
+      serp: ['Refroidisseur à serpentin', 40, 90, "À 20 L, quasi indispensable : 25 L de moût bouillant ne refroidissent pas dans l'évier.", "Une baignoire d'eau froide avec plusieurs bouteilles d'eau congelées, en changeant l'eau. Compte 1 h 30 à 2 h."],
+    } },
+};
+const gfmtOf = v => v <= 7 ? 5 : v <= 14 ? 10 : 20;
+function equipFor(item, f) {
+  const o = (GFMT[f] || GFMT[10]).o[item[0]]; if (!o) return item;
+  const r = item.slice(); r[1] = o[0]; r[2] = o[1]; r[3] = o[2]; if (o.length > 3) r[4] = o[3]; if (o.length > 4) r[5] = o[4]; return r;
+}
 const EQK = 'catnip.equip.v1', GMK = 'catnip.gmode.v1', GVK = 'catnip.gvol.v1';
 const firstVol = () => { const el = $('#gVol'); let v = el ? n(el.value) : 0; if (!(v >= 3 && v <= 60)) { try { v = n(localStorage.getItem(GVK)); } catch (e) { } } return v >= 3 && v <= 60 ? v : 10; };
 document.addEventListener('input', e => { if (e.target.id !== 'gVol') return; const v = n(e.target.value); if (v >= 3 && v <= 60) { try { localStorage.setItem(GVK, v); } catch (er) { } renderGuide(); } });
@@ -2917,12 +2951,16 @@ function renderGuide() {
   $('#v-guide').dataset.gmode = gmode;
   $$('#v-guide [data-gmode]').forEach(b => b.classList.toggle('on', b.dataset.gmode === gmode));
   let have = {}; try { have = JSON.parse(localStorage.getItem(EQK) || '{}'); } catch (e) { }
-  const vis = items => items.filter(x => !x[6] || x[6] === gmode);
-  $('#gEquip').innerHTML = GEQUIP.map(([t, d, items]) => `<h3 class="eqh">${t} <small>· ${d}</small></h3><table class="eqt">${vis(items).map(([k, l, a, b, note, alt]) => `<tr class="${have[k] ? 'have' : ''}"><td><input type="checkbox" data-eq="${k}"${have[k] ? ' checked' : ''} aria-label="J'ai déjà : ${esc(l)}"></td><td><b>${esc(l)}</b>${note || alt ? `<div class="small muted">${esc(note)}${alt ? ` <details class="alt"><summary title="Alternative moins chère">💸</summary>${esc(alt)}</details>` : ''}</div>` : ''}</td><td class="pr">${a}-${b} €</td></tr>`).join('')}</table>`).join('');
+  const fmtK = gfmtOf(firstVol());
+  const vis = items => items.filter(x => !x[6] || x[6] === gmode).map(x => equipFor(x, fmtK));
+  $('#gEquip').innerHTML = GEQUIP.map(([t, d, items]) => `<h3 class="eqh">${t} <small>· ${d}</small></h3><table class="eqt">${vis(items).map(([k, l, a, b, note, alt]) => `<tr class="${have[k] ? 'have' : ''}"><td><input type="checkbox" data-eq="${k}"${have[k] ? ' checked' : ''} aria-label="J'ai déjà : ${esc(l)}"></td><td><b>${esc(l)}</b>${note || alt ? `<div class="small muted">${esc(note)}${alt ? ` <details class="alt"><summary title="Alternative moins chère">💸</summary>${esc(alt)}</details>` : ''}</div>` : ''}</td><td class="pr">${a === b ? a : a + '-' + b} €</td></tr>`).join('')}</table>`).join('');
   const sum = i => vis(GEQUIP[i][2]).filter(([k]) => !have[k]).reduce((s, x) => [s[0] + x[2], s[1] + x[3]], [0, 0]);
   const a = sum(0), b = sum(1);
   $('#gBudget').innerHTML = `Reste à acheter : <b>${a[0]}-${a[1]} €</b> pour l'indispensable${b[1] ? `, + ${b[0]}-${b[1]} € pour le « très utile »` : ''}. <span style="opacity:.7">En neuf. Avec les alternatives moins chères (💸), tu peux descendre à 30-50 €.</span>`;
   { const el = $('#gVol'); if (el && document.activeElement !== el) el.value = firstVol(); }
+  $$('#v-guide [data-gfmt]').forEach(b => b.classList.toggle('on', gfmtOf(n(b.dataset.gfmt)) === fmtK));
+  { const t = GFMT[fmtK].txt; const a = $('#gFmtTxt'); if (a) a.textContent = t; }
+  { const a = $('#gVolTxt'), v = firstVol(); if (a) a.textContent = `(${v <= 7 ? 'dame-jeanne de 5 L, marmite de 8-10 L' : v <= 14 ? 'seau de 15-20 L, marmite de 20 L' : 'seau de 30 L, marmite de 35 L ou plus'})`; }
   const r = firstRecipe(), R0 = C.recipe(r);
   $('#gRecFacts').innerHTML = `<div><b>${fmt(R0.abv, 1)} %</b>d'alcool</div><div><b>${fmt(R0.ibu)} IBU</b>amertume</div><div><b>${fmt(r.grains[0].g / 1000, 1)} kg</b>de ${esc(r.grains[0].name)}</div><div><b>${fmt(r.hops.reduce((s, h) => s + n(h.g), 0))} g</b>de ${esc(r.hops[0].name)}</div><div><b>${fmt(R0.V.vMash, 1)} + ${fmt(Math.max(0, R0.V.vSparge), 1)} L</b>d'eau (empâtage + rinçage)</div>`;
 }
@@ -2955,6 +2993,10 @@ document.addEventListener('change', e => {
   if (c.checked) have[c.dataset.eq] = 1; else delete have[c.dataset.eq];
   try { localStorage.setItem(EQK, JSON.stringify(have)); } catch (er) { }
   renderGuide();
+});
+document.addEventListener('click', e => {
+  const f = e.target.closest('#v-guide [data-gfmt]'); if (!f) return;
+  const v = n(f.dataset.gfmt), el = $('#gVol'); if (el) el.value = v; try { localStorage.setItem(GVK, v); } catch (er) { } renderGuide();
 });
 document.addEventListener('click', e => {
   const b = e.target.closest('#v-guide [data-gmode]'); if (!b) return;
