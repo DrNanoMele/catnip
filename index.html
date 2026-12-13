@@ -342,7 +342,8 @@ table.flv td{padding:1px 4px}table.flv input[type=range]{padding:0;accent-color:
       <h2 data-txt="guide.recette.1">La recette : SMaSH Bandicoot</h2>
       <p data-txt="guide.recette.2">Un seul malt, un seul houblon (<i>Single Malt And Single Hop</i>). Parfait pour apprendre : tu sens vraiment ce que fait chaque ingrédient. C'est aussi mon premier brassin.</p>
       <div class="facts" id="gRecFacts"></div>
-      <p><button class="primary" data-first="1">Ouvrir la recette 10 L dans le calculateur</button> <span class="small muted">adaptée à ta méthode, avec la fiche de brassage à imprimer</span></p>
+      <p><label class="small">Volume en fermenteur : <input type="number" id="gVol" min="3" max="60" step="1" value="10" style="width:70px;display:inline-block"> L</label> <span class="small muted">(10 L tient dans une marmite de 20 L ; au-delà, prévois plus grand)</span></p>
+      <p><button class="primary" data-first="1">Ouvrir la recette dans le calculateur</button> <span class="small muted">adaptée à ta méthode et à ton volume, avec la fiche de brassage à imprimer</span></p>
       <p data-txt="guide.recette.3">Pour le premier, suis la recette sans rien changer et note tout ce que tu mesures.</p>
     </section>
 
@@ -1697,9 +1698,12 @@ function renderHopChart() {
   const V = R && R.V ? n(R.V.vFerm) : 0, m = new Map();
   cur.hops.forEach((h, i) => {
     if (!h.name || !n(h.g)) return;
-    const u = C.HOP_USES[h.use] || {}, late = u.dh || h.use === 'stand' || h.use === 'flameout' || (h.use === 'boil' && has(h.time) && n(h.time) <= 15);
+    // part « amertume » = IBU de cet ajout / IBU du même houblon bouilli toute l'ébullition (hop-stand compris)
+    const B = n(cur.eq.boil) || 60, sgB = R && R.preSg ? (R.og + R.preSg) / 2 : 1.05, vP = R && R.V ? n(R.V.vPost) : 20;
+    const ref = C.hopIbu(Object.assign({}, h, { use: 'boil', time: B }), sgB, vP, B), ib = n((R.hopIbus || [])[i]);
+    const fb = ref > 0 ? Math.max(0, Math.min(1, ib / ref)) : 0;
     const o = m.get(h.name) || { g: 0, b: 0, a: 0, ibu: 0 };
-    o.g += n(h.g); if (late) o.a += n(h.g); else o.b += n(h.g); o.ibu += n((R.hopIbus || [])[i]);
+    o.g += n(h.g); o.b += n(h.g) * fb; o.a += n(h.g) * (1 - fb); o.ibu += ib;
     m.set(h.name, o);
   });
   if (!m.size) { el.innerHTML = ''; return; }
@@ -1711,7 +1715,7 @@ function renderHopChart() {
     rows.map(([nm, o]) => `<div class="hr"><span><b>${esc(nm)}</b></span><span class="bar"><i class="b2" style="width:${o.g / max * 100}%"></i></span><span class="num">${fmt(o.g)} g</span></div>`).join('') +
     `<div class="hsum"><b>Toute la recette : ${fmt(tot)} g</b><span class="bar" title="${fmt(totB)} g pour l'amertume, ${fmt(totA)} g pour l'arôme"><i class="b1" style="width:${totB / tot * 100}%"></i><i class="b2" style="width:${totA / tot * 100}%"></i></span>
       <div class="lg"><span style="--c:#7a5c2e">amertume ${fmt(totB)} g (${Math.round(totB / tot * 100)} %)</span><span style="--c:var(--accent)">arôme ${fmt(totA)} g (${Math.round(totA / tot * 100)} %)</span></div>
-      <div class="small">${fmt(R.ibu)} IBU${V && totA ? ` · arôme ${fmt(totA / V, 1)} g/L` : ''} <span class="muted">· amertume = ébullition &gt; 15 min et FWH ; arôme = fin d'ébullition, hop-stand, dry hop</span></div></div></div>`;
+      <div class="small">${fmt(R.ibu)} IBU${V && totA ? ` · arôme ${fmt(totA / V, 1)} g/L` : ''} <span class="muted">· part amertume de chaque ajout = ses IBU rapportés à ceux du même houblon bouilli toute l'ébullition : un hop-stand compte donc un peu en amertume, un dry hop pas du tout</span></div></div></div>`;
 }
 function renderMisc() {
   $('#tbMisc').innerHTML = cur.misc.map((m, i) => {
@@ -2537,6 +2541,29 @@ const GGOALS = {
   couleur: ['De la couleur, sans changer le goût', 'malts noirs à petite dose', m => /black/i.test(m.n), [0.5, 2], "À 1-2 %, un malt noir colore sans goût de torréfié. Ajoute-le en fin d'empâtage pour encore moins d'âpreté."],
   fume: ['Fumé', 'malt fumé ou tourbé', m => m.c === 'Fumés et tourbés', [5, 30], "Le tourbé est 10 fois plus fort que le fumé : 1-3 % maximum."],
 };
+// grands styles pour démarrer : [libellé, style BJCP, atténuation, plage d'alcool, [nom, % du poids, 'g'|'s'], conseil]
+const GSTYLES = {
+  lager: ['Lager / Pils', '05D. Pils allemande', 0.80, [4.2, 5.5], [['Pilsen 2 rangs', 95, 'g'], ['Dextrine / Cara pils Malt', 5, 'g']], "Le malt Pils presque seul : bière très pâle, nette. <b>Attention, plus dur pour un premier brassin</b> : une vraie lager fermente froid (9-12 °C) pendant 2-3 semaines, puis se garde au froid. Il faut un frigo régulé. Sinon, une levure « lager » qui tolère 15-20 °C donne une bière proche."],
+  triple: ['Triple belge', '26C. Triple belge (tripel)', 0.85, [7.5, 9.5], [['Pilsen 2 rangs', 85, 'g'], ['Sucre blanc', 15, 's']], "Pils + 15 % de sucre : forte mais sèche, pas lourde. Le sucre se met en fin d'ébullition. Levure belge, et une fermentation qui monte doucement vers 24-26 °C en fin de course."],
+  blanche: ['Blanche belge', '24A. Blanche belge (witbier)', 0.76, [4.5, 5.5], [['Pilsen 2 rangs', 50, 'g'], ['Froment (blé malté)', 40, 'g'], ['Avoine (flocons)', 10, 'g']], "Moitié Pils, moitié blé : trouble, légère, rafraîchissante. Ajoute coriandre et zestes d'orange douce en fin d'ébullition (aide « Autres ingrédients »). Une poignée d'écorces de riz aide la filtration."],
+  ipa: ['IPA', '21A. IPA Américaine', 0.80, [5.5, 7.5], [['Pale ale 2 rangs', 90, 'g'], ['Munich light', 5, 'g'], ['Cara-clair', 5, 'g']], "Une base Pale ale, une touche de Munich et de cara pour la couleur et le corps. Tout le reste se joue sur le houblon (aide des houblons)."],
+  neipa: ['NEIPA', '21C. NEIPA / Hazy IPA (IPA trouble)', 0.75, [6, 8], [['Pale ale 2 rangs', 75, 'g'], ['Avoine (flocons)', 15, 'g'], ['Blé (flocons)', 10, 'g']], "Pale ale + 25 % de flocons d'avoine et de blé : bouche soyeuse et trouble. Peu d'amertume, énormément de houblon en hop-stand et dry hop. Craint l'oxygène : resucrage à la seringue conseillé."],
+};
+function styleBill(k, abv) {
+  const S = GSTYLES[k], vPost = R && R.V ? n(R.V.vPost) : n(cur.eq.vol), eff = n(cur.eq.eff) / 100 || 0.7;
+  const og = 1 + abv / (131.25 * S[2]); // ABV ≈ 131,25·(DI−DF) et DI−DF = att·(DI−1)
+  const pts = (og - 1) * 1000 * vPost;
+  const per = S[4].reduce((a, [nm, p, t]) => { const d = (t === 's' ? idx.sugars : idx.malts).get(nm.toLowerCase()); return a + p / 100 * (d ? n(d.pot) : 300) * (t === 's' ? 1 : eff); }, 0);
+  const W = per > 0 ? pts / per : 0; // kg au total
+  const items = S[4].map(([nm, p, t]) => ({ nm, p, t, g: Math.round(W * p / 100 * 1000 / 10) * 10 }));
+  // affinage avec le vrai moteur de calcul (pertes, rendement) : on vise la DI exacte
+  const r = clone(cur); r.grains = []; r.sugars = [];
+  items.forEach(x => { const d = (x.t === 's' ? idx.sugars : idx.malts).get(x.nm.toLowerCase()); if (!d) return;
+    if (x.t === 's') r.sugars.push({ name: d.n, g: x.g, e: d.e, pot: d.pot, ferm: d.ferm }); else r.grains.push({ name: d.n, g: x.g, e: d.e, pot: d.pot, p: d.p, acid: d.acid || 0 }); });
+  scaleToOg(r, og);
+  items.forEach(x => { const g = (x.t === 's' ? r.sugars : r.grains).find(y => y.name.toLowerCase() === x.nm.toLowerCase()); if (g) x.g = Math.round(n(g.g) / 10) * 10; });
+  return { og, items };
+}
 // malts de base proposés à l'étape 1 : [libellé, sous-titre, filtre, plage %, conseil]
 const GBASE = {
   pils: ['Léger, céréale, très pâle', 'Pils', m => /pilsen|best a-xl/i.test(m.n), [80, 100], "La base la plus neutre : lagers, blondes, belges, et toutes les bières où le houblon ou la levure doivent briller."],
@@ -2547,8 +2574,11 @@ const GBASE = {
 };
 function openGrainHelp() {
   $('#helpTitle').textContent = 'Choisir un grain';
-  const B = grainBalance(cur.grains), step = B.base > 0 && B.share >= 0.5 ? 'plus' : 'base';
-  $('#helpForm').innerHTML = `<div class="hq">Étape</div><div class="chips">${chip('gs', 'base', '1. Le malt de base', step === 'base')}${chip('gs', 'plus', '2. Ce que je veux en plus', step === 'plus')}</div>
+  const B = grainBalance(cur.grains), step = !B.G ? 'style' : B.base > 0 && B.share >= 0.5 ? 'plus' : 'base';
+  $('#helpForm').innerHTML = `<div class="hq">Étape</div><div class="chips">${chip('gs', 'style', '1. Le style', step === 'style')}${chip('gs', 'base', '2. Le malt de base', step === 'base')}${chip('gs', 'plus', '3. Ce que je veux en plus', step === 'plus')}</div>
+    <div id="gStepStyle"><p class="small muted" style="display:block">Tu pars de zéro ? Choisis un grand style et un niveau d'alcool : je te propose tout le grain d'un coup, que tu peux ajuster ensuite.</p>
+    <div class="hq">Quel style ?</div><div class="chips">${Object.entries(GSTYLES).map(([k, s], i) => chip('gy', k, s[0], i === 3)).join('')}</div>
+    <div class="hq">Combien d'alcool ?</div><div class="chips" id="gAbv"></div></div>
     <div id="gStepBase"><p class="small muted" style="display:block">Le malt de base fait l'essentiel du sucre et apporte les enzymes : 60 à 100 % du grain. Choisis-le d'abord, selon le goût que tu veux comme fond.</p>
     <div class="hq">Quel fond ?</div><div class="chips">${Object.entries(GBASE).map(([k, [l, d]], i) => chip('gb', k, `${l} <span class="small muted">· ${d}</span>`, i === 0)).join('')}</div></div>
     <div id="gStepPlus"><p class="small muted" style="display:block">Les malts de spécialité donnent le goût, la couleur et la texture, à petite dose.</p>
@@ -2565,7 +2595,16 @@ function baseState(B) {
 }
 function suggestGrains() {
   const step = val('gs') || 'plus';
-  $('#gStepBase').hidden = step !== 'base'; $('#gStepPlus').hidden = step !== 'plus';
+  $('#gStepStyle').hidden = step !== 'style'; $('#gStepBase').hidden = step !== 'base'; $('#gStepPlus').hidden = step !== 'plus';
+  if (step === 'style') {
+    const k = val('gy') || 'ipa', S = GSTYLES[k], [lo, hi] = S[3], mid = Math.round((lo + hi) / 2 * 2) / 2;
+    const box = $('#gAbv'); if (box.dataset.k !== k) { box.dataset.k = k; box.innerHTML = [lo, mid, hi].map((a, i) => chip('ga', a, `${fmt(a, 1)} %${i === 0 ? ' · légère' : i === 2 ? ' · forte' : ''}`, i === 1)).join(''); }
+    const abv = n(val('ga')) || mid, b = styleBill(k, abv), V = R && R.V ? n(R.V.vFerm) : n(cur.eq.vol);
+    return void ($('#helpRes').innerHTML = `<div class="hq">Ma proposition pour ${fmt(V, 1)} L à ${fmt(abv, 1)} %</div><p class="small" style="display:block;margin:0 0 6px">${S[5]}</p>
+      <div class="cand"><h3><span>${esc(S[0])} · DI ≈ ${sg(b.og)}</span><button class="primary" data-apply-bill="${k}|${abv}">Remplir ma recette</button></h3>
+      <ul>${b.items.map(x => `<li>${esc(x.nm)} : <b>${fmt(x.g)} g</b> (${fmt(x.p)} %)</li>`).join('')}</ul>
+      <div class="sub">Remplace les grains et sucres de ta recette, et règle le style sur « ${esc(S[1])} ». Le rendement de ton matériel (${fmt(n(cur.eq.eff))} %) est pris en compte.</div></div>`);
+  }
   const G = cur.grains.reduce((a, x) => a + n(x.g), 0), B = grainBalance(cur.grains);
   if (step === 'base') {
     const g = GBASE[val('gb')] || GBASE.pils;
@@ -2790,6 +2829,17 @@ $('#helpRes').addEventListener('click', e => {
     Object.assign(cur.water.mash, { gyp: P.m.gyp, cacl: P.m.cacl }); Object.assign(cur.water.sparge, { gyp: P.s.gyp, cacl: P.s.cacl });
     dirty = true; renderAll(); $('#dlgHelp').close(); toast('Sels appliqués : regarde le profil obtenu et le pH.');
   }
+  const ab = e.target.closest('[data-apply-bill]');
+  if (ab) {
+    const [k, a] = ab.dataset.applyBill.split('|'), S = GSTYLES[k], b = styleBill(k, n(a));
+    cur.grains = []; cur.sugars = [];
+    b.items.forEach(x => {
+      if (x.t === 's') { const d = idx.sugars.get(x.nm.toLowerCase()); if (d) cur.sugars.push(Object.assign(newRow('sugars'), { name: d.n, g: x.g, e: d.e, pot: d.pot, ferm: d.ferm })); }
+      else { const d = idx.malts.get(x.nm.toLowerCase()); if (d) cur.grains.push(Object.assign(newRow('grains'), { name: d.n, g: x.g, e: d.e, pot: d.pot, p: d.p, acid: d.acid || 0 })); }
+    });
+    if (findStyle(S[1])) cur.style = S[1];
+    dirty = true; renderAll(); $('#dlgHelp').close(); toast(`Grain de base pour ${S[0]} à ${fmt(n(a), 1)} %. Ajuste ensuite à ton goût.`); return;
+  }
   if (gr) {
     const d = idx.malts.get(gr.dataset.pickGrain.toLowerCase());
     cur.grains.push(Object.assign(newRow('grains'), { name: d.n, g: n(gr.dataset.g) || '', e: d.e, pot: d.pot, p: d.p, acid: d.acid || 0 }));
@@ -2858,7 +2908,9 @@ const GEQUIP = [
     ['aio', 'Cuve électrique tout-en-un', 300, 800, 'Tout en un, avec thermostat.', ''],
   ]],
 ];
-const EQK = 'catnip.equip.v1', GMK = 'catnip.gmode.v1';
+const EQK = 'catnip.equip.v1', GMK = 'catnip.gmode.v1', GVK = 'catnip.gvol.v1';
+const firstVol = () => { const el = $('#gVol'); let v = el ? n(el.value) : 0; if (!(v >= 3 && v <= 60)) { try { v = n(localStorage.getItem(GVK)); } catch (e) { } } return v >= 3 && v <= 60 ? v : 10; };
+document.addEventListener('input', e => { if (e.target.id !== 'gVol') return; const v = n(e.target.value); if (v >= 3 && v <= 60) { try { localStorage.setItem(GVK, v); } catch (er) { } renderGuide(); } });
 let gmode = (() => { try { return localStorage.getItem(GMK) || 'sac'; } catch (e) { return 'sac'; } })();
 function renderGuide() {
   $('#v-guide').dataset.gmode = gmode;
@@ -2869,6 +2921,7 @@ function renderGuide() {
   const sum = i => vis(GEQUIP[i][2]).filter(([k]) => !have[k]).reduce((s, x) => [s[0] + x[2], s[1] + x[3]], [0, 0]);
   const a = sum(0), b = sum(1);
   $('#gBudget').innerHTML = `Reste à acheter : <b>${a[0]}-${a[1]} €</b> pour l'indispensable${b[1] ? `, + ${b[0]}-${b[1]} € pour le « très utile »` : ''}. <span style="opacity:.7">En neuf. Avec les alternatives moins chères (💸), tu peux descendre à 30-50 €.</span>`;
+  { const el = $('#gVol'); if (el && document.activeElement !== el) el.value = firstVol(); }
   const r = firstRecipe(), R0 = C.recipe(r);
   $('#gRecFacts').innerHTML = `<div><b>${fmt(R0.abv, 1)} %</b>d'alcool</div><div><b>${fmt(R0.ibu)} IBU</b>amertume</div><div><b>${fmt(r.grains[0].g / 1000, 1)} kg</b>de ${esc(r.grains[0].name)}</div><div><b>${fmt(r.hops.reduce((s, h) => s + n(h.g), 0))} g</b>de ${esc(r.hops[0].name)}</div><div><b>${fmt(R0.V.vMash, 1)} + ${fmt(Math.max(0, R0.V.vSparge), 1)} L</b>d'eau (empâtage + rinçage)</div>`;
 }
@@ -2878,10 +2931,11 @@ function firstRecipe() {
   r.id = uid(); if (src.catnip) delete r.img; r.catnip = false; r.from = src.name;
   r.name = 'Mon premier brassin (' + src.name.replace(/^SMASH\s*/i, 'SMaSH ') + ')';
   const key = gmode === 'ssac' ? 'trad' : gmode === 'pass' ? 'pass' : 'biab', p = EQUIP[key];
-  r.eq = Object.assign({}, r.eq, { preset: key, vol: 10, eff: p.eff, evap: p.evap, kettleLoss: p.kettleLoss, absorb: p.absorb, ratio: p.ratio, deadspace: p.deadspace });
+  const VF = firstVol();
+  r.eq = Object.assign({}, r.eq, { preset: key, vol: VF, eff: p.eff, evap: p.evap, kettleLoss: p.kettleLoss, absorb: p.absorb, ratio: p.ratio, deadspace: p.deadspace });
   r.mash = [{ name: 'Empâtage', T: 66, min: 60 }, { name: 'Mash-out', T: 75, min: 10 }];
   r.actual = {}; r.ferm.readings = []; r.remarks = []; r.taste = normalize({}).taste;
-  const k = 10 / v0;
+  const k = VF / v0;
   r.hops.forEach(h => h.g = Math.round(n(h.g) * k * 2) / 2);
   r.grains.forEach(g => g.g = n(g.g) * k);
   scaleToOg(r, og0);
@@ -2889,7 +2943,7 @@ function firstRecipe() {
   r.misc = []; r.yeast.qty = '1 sachet (11 g)';
   r.water = normalize({}).water;
   r.ferm.steps = [{ a: 'Ensemencement', T: 19, dur: '10-14 j', j: 'J0' }, { a: 'DH (Dry Hop)', T: 19, dur: '3-4 j', j: 'J+10' }];
-  r.comment = `Mon premier brassin, d'après la SMaSH Bandicoot : un malt, un houblon (Citra), une levure facile. 10 L, ${gmode === 'ssac' ? 'filtration classique avec rinçage' : gmode === 'pass' ? 'deux marmites et une passoire, avec rinçage' : 'casserole + sac avec rinçage'}.`;
+  r.comment = `Mon premier brassin, d'après la SMaSH Bandicoot : un malt, un houblon (Citra), une levure facile. ${fmt(VF)} L, ${gmode === 'ssac' ? 'filtration classique avec rinçage' : gmode === 'pass' ? 'deux marmites et une passoire, avec rinçage' : 'casserole + sac avec rinçage'}.`;
   r.notes = '';
   return r;
 }
@@ -2905,7 +2959,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('#v-guide [data-gmode]'); if (!b) return;
   gmode = b.dataset.gmode; try { localStorage.setItem(GMK, gmode); } catch (er) { } renderGuide();
 });
-function startFirst() { cur = firstRecipe(); ro = false; dirty = true; if (adv) { adv = false; try { localStorage.setItem(LSM, 'simple'); } catch (e) { } $('#advMode').checked = false; applyMode(); } startEdit(); toast('Voici ta recette 10 L. Enregistre-la pour la garder.'); }
+function startFirst() { cur = firstRecipe(); ro = false; dirty = true; if (adv) { adv = false; try { localStorage.setItem(LSM, 'simple'); } catch (e) { } $('#advMode').checked = false; applyMode(); } startEdit(); toast(`Voici ta recette ${fmt(n(cur.eq.vol))} L. Enregistre-la pour la garder.`); }
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2800); }
 
