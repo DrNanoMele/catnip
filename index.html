@@ -181,7 +181,7 @@ ul.check{padding-left:20px}ul.check li{margin-bottom:6px}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}.opt{border:2px solid var(--line);border-radius:12px;padding:10px 14px;cursor:pointer}.opt h3{margin:0 0 4px}.opt p{margin:4px 0}.opt.on{background:var(--card);color:var(--ink);border-color:var(--accent);font-weight:400}
 .alt{font-size:.84rem;margin-top:3px;color:var(--ok)}.alt b{font-weight:700}
 .thunes,.vecu{border-radius:10px;padding:9px 13px;margin:10px 0;font-size:.92rem}details.thunes{padding:4px 10px;background:transparent;border-left:3px solid var(--ok);border-radius:0;display:block}details.thunes summary{cursor:pointer;font-size:.85rem;color:var(--ok);font-weight:600}details.thunes[open]{background:rgba(46,139,87,.08);padding:6px 10px}details.alt{display:inline-block;margin-left:4px}details.alt summary{cursor:pointer;list-style:none;font-size:.85rem}details.alt summary::-webkit-details-marker{display:none}details.alt[open]{display:block;color:var(--ok);font-size:.84rem}.thunes{background:rgba(46,139,87,.12);border-left:4px solid var(--ok)}.vecu{background:var(--chip);border-left:4px solid #000}
-details.info{margin-top:6px;font-size:.85rem}details.info summary{cursor:pointer;color:var(--accent);font-weight:600}details.info[open]{background:var(--chip);border-radius:8px;padding:6px 9px}
+details.info{display:block;margin-top:6px;font-size:.85rem}details.info summary{cursor:pointer;color:var(--accent);font-weight:600}details.info[open]{background:var(--chip);border-radius:8px;padding:6px 9px}
 .thunes b,.vecu b{display:block;margin-bottom:2px}li.note{list-style:none;margin-left:-4px;font-size:.88rem;color:var(--mute)}
 .budget{background:#000;color:#fff;border-radius:10px;padding:10px 14px}.budget b{color:var(--accent)}
 @media (max-width:800px){.chat img{width:60px}.chat.big img{width:80px}.guide{grid-template-columns:1fr}.gnav{position:static;flex-direction:row;flex-wrap:wrap}.firstbrew{grid-template-columns:auto 1fr}.firstbrew button{grid-column:1/-1}}
@@ -293,12 +293,16 @@ table.flv td{padding:1px 4px}table.flv input[type=range]{padding:0;accent-color:
         <div><b id="gfCost">15-25 €</b>d'ingrédients par brassin</div>
       </div>
       <p class="small muted" data-txt="guide.intro.4">Pour le matos, voir plus bas : ça va de presque rien (récup) à quelques centaines d'euros.</p>
-      <div class="crit"><b>Les deux points critiques, pour moi</b>
+      <div class="crit"><b>Les points critiques, pour moi</b>
         <p data-txt="guide.intro.8"><b>1. La température</b>, à l'empâtage comme à la fermentation : quelques degrés d'écart et la bière change.</p>
         <p data-txt="guide.intro.6"><b>2. La désinfection.</b> Après l'ébullition, tout ce qui touche le moût doit être désinfecté. Le reste, on rattrape.</p>
+        <p data-txt="guide.intro.10"><b>3. La patience.</b> Chaque étape a besoin que la précédente soit vraiment finie.</p>
+        <p data-txt="guide.intro.11"><b>4. L'oxygène.</b> Il en faut au moût avant la levure, plus jamais après.</p>
         <details class="info"><summary>Plus d'infos</summary>
         <p data-txt="guide.intro.5"><b>1. La température.</b> À l'empâtage, quelques degrés de trop ou de pas assez et c'est raté : vers 63-65 °C la bière finit sèche, vers 67-69 °C elle finit ronde, presque sucrée.<br>À la fermentation, des écarts trop forts donnent du solvant, des arômes de banane ou de beurre. Un thermomètre fiable, et une chambre de fermentation contrôlée (frigo régulé en température avec ceinture chauffante et prise thermostatique) devient très vite indispensable.</p>
         <p class="small" data-txt="guide.intro.7">Brasser l'été sans frigo ? Prends une levure kveik ou une levure « haute température » : elles fermentent proprement vers 25-35 °C, là où une levure classique donnerait du solvant.</p>
+        <p data-txt="guide.intro.12"><b>3. La patience.</b> La fermentation est finie quand la densité ne bouge plus pendant 2-3 jours, pas quand le barboteur s'arrête. Embouteiller trop tôt, c'est des bouteilles qui débordent, voire qui explosent. Ensuite il faut 2 semaines au chaud pour les bulles, puis quelques jours au frais. Une bière ouverte trop tôt est plate et sent la levure.</p>
+        <p data-txt="guide.intro.13"><b>4. L'oxygène.</b> Juste avant d'ajouter la levure, secoue ou fais éclabousser le moût : la levure a besoin d'air pour démarrer. Après la fermentation, c'est l'inverse : l'oxygène donne un goût de carton et tue les arômes de houblon. Transfère en douceur, tuyau au fond, sans éclabousser, et n'ouvre pas le fermenteur pour rien.</p>
         </details>
       </div>
     </section>
