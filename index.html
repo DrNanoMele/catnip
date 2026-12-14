@@ -1411,6 +1411,29 @@ const C = (() => {
     return { vFerm, vPost, vPre, vMash, vSparge, vTotal };
   }
 
+  // ---- Atténuation et température d'empâtage ----
+  // T effective = moyenne des paliers 60-75 °C pondérée par leur durée. Référence 66 °C.
+  // ≈ 1 point d'atténuation par °C (BYO : > 6 points entre 64 et 70 °C), bonus plafonné à +4 sous 66 °C.
+  // Levures qui ne fermentent pas le maltotriose : pente ×3 au-dessus de 66 °C (estimation).
+  // Pas de correction pour les levures maltose-négatives (atténuation < 40 %).
+  let yeastLookup = () => null;
+  const setYeastLookup = f => { yeastLookup = f; };
+  function mashTempEff(mash) {
+    const st = (mash || []).filter(x => n(x.T) >= 60 && n(x.T) < 75);
+    if (!st.length) return null;
+    let w = 0, s = 0; for (const x of st) { const m = n(x.min) > 0 ? n(x.min) : 60; w += m; s += m * n(x.T); }
+    return s / w;
+  }
+  function mashAttCorr(mash, yeast) {
+    const T = mashTempEff(mash), a = n(yeast && yeast.att);
+    if (T === null || a < 40) return { T, d: 0, mtn: false };
+    const y = yeastLookup(yeast && yeast.name) || {};
+    const mtn = /maltotriose/i.test(y.ar || '') && /ne (fermente|consomme) pas|non ferment|negati/i.test(y.ar || '');
+    const dT = T - 66;
+    const d = dT > 0 ? -dT * (mtn ? 3 : 1) : Math.min(4, -dT);
+    return { T, d, mtn };
+  }
+
   // ---- Recette complète ----
   function recipe(r) {
     const eq = r.eq, eff = n(eq.eff) / 100;
@@ -1434,7 +1457,8 @@ const C = (() => {
     const preSg = 1 + guPre / 1000;
     const sgBoil = (og + preSg) / 2;
 
-    const att = n(r.yeast && r.yeast.att) / 100;
+    const attY = n(r.yeast && r.yeast.att), mc = mashAttCorr(r.mash, r.yeast);
+    const att = Math.max(0, attY + mc.d) / 100;
     const guRes = V.vPost > 0 ? ((ptsMash + ptsSugarYeast) * (1 - att) + ptsSugarNon) / V.vPost : 0;
     const fg = 1 + guRes / 1000;
     const appAtt = guPost > 0 ? 1 - guRes / guPost : 0;
@@ -1486,11 +1510,11 @@ const C = (() => {
       water: { base, mash: mashW, mashAcid: mashWAcid, sparge: spargeW, total: totW, so4cl, raMash: raCaCO3(mashW) },
       mashPh: mp ? mp.pH : null, mashPh0: mp ? mp.pH0 : null, lacNeedMl, spargeAcidMl, strike,
       primingGL, primingTotal: primingGL * n(has(a.bottleVol) ? a.bottleVol : V.vFerm), co2Res: co2Residual(n(r.carb && r.carb.T)),
-      act, sgBoil
+      act, sgBoil, attY, attCorr: mc.d, attEff: att * 100, mashTEff: mc.T, mtn: mc.mtn
     };
   }
 
-  return { n, has, clamp, sgToPlato, platoToSg, tinseth, standFactor, hopIbu, HOP_USES, ebcMorey, abv, abvPriming, co2Residual, priming, PRIMING, hydroCorr, brixToSg, terrillFG, strikeT, IONS, SALTS, LACTIC, mixWater, addSalts, raMeq, raCaCO3, mashPh, lacticForPh, spargeAcidMeqPerL, volumes, recipe };
+  return { n, has, clamp, sgToPlato, platoToSg, tinseth, standFactor, hopIbu, HOP_USES, ebcMorey, abv, abvPriming, co2Residual, priming, PRIMING, hydroCorr, brixToSg, terrillFG, strikeT, IONS, SALTS, LACTIC, mixWater, addSalts, raMeq, raCaCO3, mashPh, lacticForPh, spargeAcidMeqPerL, volumes, recipe, mashTempEff, mashAttCorr, setYeastLookup };
 })();
 if (typeof module !== 'undefined') module.exports = C;
 
@@ -1560,6 +1584,7 @@ const FAM = D.kb.families || {};
 /* ---------- index des bases ---------- */
 const idx = {};
 for (const k of ['malts', 'sugars', 'hops', 'yeasts', 'misc']) { idx[k] = new Map(); DB[k].forEach(x => idx[k].set(x.n.toLowerCase(), x)); }
+C.setYeastLookup(nm => idx.yeasts && idx.yeasts.get(String(nm || '').trim().toLowerCase()));
 const styleByName = new Map(DB.styles.map(s => [s.name, s]));
 const findStyle = v => styleByName.get(v) || DB.styles.find(s => v && (s.code === v || s.name.toLowerCase() === String(v).toLowerCase())) || styleByPrefix(v);
 // anciens noms (anglais) des recettes sauvegardées : on retrouve le style par son code « 21C. »
@@ -1651,7 +1676,7 @@ const HELP = {
   phdi: "pH du malt seul dans de l'eau distillée. Les malts clairs sont vers 5,7, les caramels et torréfiés plus acides (4,5-5,2). C'est la base du calcul du pH d'empâtage.",
   alpha: "Acides alpha : la molécule amère du houblon, isomérisée pendant l'ébullition. Prends la valeur imprimée sur ton sachet, elle varie selon la récolte.",
   ferm: "Part du sucre que la levure mange. 100 % : sucre blanc, dextrose, sucre candi, sirop d'érable. ≈ 95 % : miel. ≈ 90 % : mélasse. 0 % : lactose, maltodextrine, qui restent dans la bière et donnent corps et douceur. Extrait de malt (DME, LME) : il fermente comme le moût, selon l'atténuation de la levure. Valeurs moyennes : elles varient selon les produits.",
-  att: "Part des sucres que la levure consomme (atténuation apparente). 70 % = bière ronde, 80 % = bière sèche. Elle dépend aussi de la température d'empâtage : 63-65 °C rend le moût plus fermentescible que 68-70 °C.",
+  att: "Part des sucres que la levure consomme (atténuation apparente). 70 % = bière ronde, 80 % = bière sèche. Elle dépend aussi de la température d'empâtage : 63-65 °C rend le moût plus fermentescible que 68-70 °C. Le calcul en tient compte : environ 1 point de moins par °C au-dessus de 66 °C, 3 points pour une levure qui ne fermente pas le maltotriose.",
   equip: "Choisis ce qui ressemble à ton installation : ça règle le rendement, l'évaporation et les pertes avec des valeurs typiques. En mode avancé, tu peux affiner chaque valeur avec tes mesures.",
   dil: "Mélanger ton eau avec de l'eau osmosée (ou déminéralisée) dilue tous les ions, surtout les bicarbonates qui font monter le pH.",
   so4cl: KB.bugu ? "Le rapport sulfates/chlorures oriente la perception : < 0,8 rond et malté (NEIPA, stout), 0,8-1,5 équilibré, > 2 sec et amer (West Coast IPA, bitter)." : '',
@@ -2198,6 +2223,7 @@ function alerts() {
   if (bio.length && !cur.ferm.steps.some(s => /hop out|purge/i.test(s.a || ''))) add('info', `<b>Biotransformation</b> : retire le houblon (hop out) après 24-48 h pour profiter de la biotransformation sans extraire de végétal, puis purge au CO₂ si tu peux.`);
   // levure et températures
   if (!cur.yeast.name) add('info', 'Choisis une levure : elle fixe la DF, donc l\'alcool, et une grande partie des arômes.');
+  if (Math.abs(R.attCorr) >= 1.5) add('info', `<b>Empâtage à ${fmt(R.mashTEff, 0)} °C</b> : j'ai compté une atténuation de ${fmt(R.attEff, 0)} % au lieu de ${fmt(R.attY, 0)} % pour la levure seule (${R.attCorr < 0 ? 'plus chaud = sucres moins fermentescibles' : 'plus froid = moût plus fermentescible'}${R.mtn ? ' ; effet renforcé, cette levure ne fermente pas le maltotriose' : ''}). Estimation : vérifie à la densité.`);
   const y = cur.yeast;
   if (has(y.tmin) && has(y.tmax)) {
     let cooled = false;
@@ -2459,7 +2485,7 @@ const YPROF = {
   ble: ['Blé allemand : banane, girofle', 'weizen, hefeweizen', ['wheat', 'weizen', 'hefe', 'banana', 'banane', 'clove', 'girofle']],
   anglais: ['Anglais : malté, fruits discrets', 'bitter, stout, porter, scotch', ['english', 'british', 'london', 'anglais', 'malty', 'malte', 'irish', 'scottish', 'yorkshire', 'whitbread', 'windsor', 'nottingham', 'britann', 'irland', 'ecoss']],
   lager: ['Lager : très net, à froid', 'pils, helles, bock', ['lager', 'pils', 'bock', 'marzen', 'helles', '34/70', 'w-34', 'bohemian', 'bavarian lager']],
-  low: ['Sans alcool ou très léger', 'levures maltose-négatives', ['maltose-negative', 'maltose-negative', 'sans alcool', 'la-01', 'na all day', 'low alcohol']],
+  low: ['Sans alcool ou très léger', 'levures qui laissent beaucoup de sucres', ['maltose-negative', 'sans alcool', 'la-01', 'na all day', 'low alcohol', 'maltotriose', 'biere legere', 'bieres legeres']],
   acide: ['Acide, sauvage', 'brett, lacto, lambic', ['brett', 'lacto', 'sour', 'acid', 'wild', 'sauvage', 'lambic', 'pedio', 'funk']],
 };
 const HAROMA = {
